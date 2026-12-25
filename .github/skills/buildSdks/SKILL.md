@@ -1,0 +1,80 @@
+---
+name: build-sdks
+description: build sdks
+---
+
+Main tasks:
+- Create worker SDKs implementing workflows.
+- Create the SDKs in sub-directory "SDK"
+
+# Workflow SDK platforms
+- Nodejs
+- PHP 8
+
+## Features
+
+### Workflow definition
+- A workflow is defined by a single Mermaid flowchart text.
+- Each node id equates to a task id.
+- Each node may contain arbitrary JSON.
+- A workflow definition MUST contain a last node named "END".
+  - The "END" node does not translate into a task.
+
+### Workers
+- Workers use the SDK to implement a workflow.
+- Each worker implements exactly one typName / typeVersion.
+- A worker initializes with a Mermaid flowchart text.
+- The Mermaid flowchart text may be loaded from the API, endpoint "GET /workflowDefinition/$typeName/$typeVersion".
+- The flowchart text is checked for errors during initialization.
+- Each flowchart node must be assigned to an implementation function/method.
+  - The SDK provides an assignment method.
+- The SDK handles all workflow logics.
+- The worker code implements task functions/methods.
+- Workers never create or start workflows, they perform tasks only.
+
+### SDK methods
+- The SDKs publish these initialization methods:
+  - initializeFromApi(typeName, typeVersion)
+    Loads Mermaid text from API via "GET /workflowDefinition/$typeName/$typeVersion"
+  - initializeWithMermaid(typeName, typeVersion, mermaidText)
+    Initializes with Mermaid text stored inside worker.
+  - After initialization the worker is not fully configured; It needs task method assignments.
+- Methods to be called after initialization:
+  - assignMethod(taskId, function/callable)
+  - isComplete()
+    Checks whether all Mermaid nodes are assigned to functions/methods.
+  - run()
+    Starts worker duty cycle.
+
+### Worker duty cycle
+1. Get  alist of workflows with states "idle" or "running".
+2. Pick the next workflow; "running" has precedence over "idle".
+3. Evaluate the workflow task list and find the next task to be executed.
+  - If no task is available for execution:
+    - Pick the next open workflow from the list; Go to 3.
+    - If no workflow with available tasks is found: Sleep for a configurable time. 
+4. Try to add the task via "POST /workflow/tasks/$workflowId/$taskName".
+  - If the API responds with 409 (task already exists): Go to 3.
+5. Change the task state to "running" via "PATCH /workflow/tasks/$workflowId/$taskName/$state".
+6. Perform task method/function.
+  - Function returns JSON which is handled by SDK:
+    "state" and "payload" are stored via "PATCH /workflow/tasks/$workflowId/$taskName/$state"
+    - Exceptions are caught by SDK.
+      - Sets "state" to "error" and "payload" to `{"errorMessage": <string>}`
+7. Go to 1.
+
+### Signature of task functions/methods
+```
+/**
+* @param string workflowState complete workflow JSON
+* @return string JSON
+* @throws
+*/
+```
+Returned JSON:
+```jsonc
+{
+  "state": <string>, // "finished", "error"
+  "payload": {} // arbitrary payload JSON
+}
+```

@@ -52,7 +52,7 @@ Create or replace a template:
 {
   "typeName": "document-review",
   "typeVersion": 1,
-  "definition": "{\"steps\":[\"approval\"]}"
+  "definition": "flowchart TD\n  approve --> END"
 }
 ```
 
@@ -128,3 +128,7 @@ The stream immediately sends the complete workflow state and sends it again afte
 ## API specification
 
 `GET /meta` returns the OpenAPI JSON document. It requires bearer authentication.
+
+## Worker SDKs
+
+Node.js and PHP 8 worker SDKs, usage examples, and supported Mermaid flowchart syntax are documented in [`SDK/README.md`](SDK/README.md).

@@ -1,0 +1,245 @@
+"use strict";
+
+const { parseMermaidFlowchart } = require("./mermaid-flowchart");
+
+class WorkflowApiError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.name = "WorkflowApiError";
+    this.status = status;
+  }
+}
+
+class WorkflowWorker {
+  constructor({
+    apiUrl,
+    token,
+    pollIntervalMs = 1000,
+    maxEntries = 100,
+    fetchImpl = globalThis.fetch,
+    onError = error => console.error(error)
+  }) {
+    if (typeof apiUrl !== "string" || !apiUrl.trim()) throw new TypeError("apiUrl is required");
+    if (typeof token !== "string" || !token) throw new TypeError("token is required");
+    if (!Number.isInteger(pollIntervalMs) || pollIntervalMs < 1) {
+      throw new TypeError("pollIntervalMs must be a positive integer");
+    }
+    if (!Number.isInteger(maxEntries) || maxEntries < 1) {
+      throw new TypeError("maxEntries must be a positive integer");
+    }
+    if (typeof fetchImpl !== "function") throw new TypeError("A fetch implementation is required");
+
+    this.apiUrl = apiUrl.replace(/\/+$/, "");
+    this.token = token;
+    this.pollIntervalMs = pollIntervalMs;
+    this.maxEntries = maxEntries;
+    this.fetch = fetchImpl;
+    this.onError = onError;
+    this.typeName = null;
+    this.typeVersion = null;
+    this.flowchart = null;
+    this.methods = new Map();
+    this.stopped = false;
+    this.running = false;
+  }
+
+  async initializeFromApi(typeName, typeVersion) {
+    this.validateWorkflowType(typeName, typeVersion);
+    const definition = await this.request(
+      `/workflowDefinition/${encodeURIComponent(typeName)}/${encodeURIComponent(typeVersion)}`
+    );
+    if (!definition || typeof definition.definition !== "string") {
+      throw new Error("Workflow definition API response has no Mermaid definition string");
+    }
+    return this.initializeWithMermaid(typeName, typeVersion, definition.definition);
+  }
+
+  initializeWithMermaid(typeName, typeVersion, mermaidText) {
+    this.validateWorkflowType(typeName, typeVersion);
+    const flowchart = parseMermaidFlowchart(mermaidText);
+    this.typeName = typeName;
+    this.typeVersion = typeVersion;
+    this.flowchart = flowchart;
+    this.methods.clear();
+    return this;
+  }
+
+  validateWorkflowType(typeName, typeVersion) {
+    if (typeof typeName !== "string" || !typeName) throw new TypeError("typeName must be a non-empty string");
+    if (!Number.isInteger(typeVersion)) throw new TypeError("typeVersion must be an integer");
+  }
+
+  assignMethod(taskId, method) {
+    if (!this.flowchart) throw new Error("Initialize a workflow before assigning methods");
+    if (taskId === "END" || !this.flowchart.tasks.some(task => task.id === taskId)) {
+      throw new Error(`Unknown workflow task "${taskId}"`);
+    }
+    if (typeof method !== "function") throw new TypeError("Task method must be a function");
+    this.methods.set(taskId, method);
+    return this;
+  }
+
+  isComplete() {
+    return Boolean(this.flowchart) && this.flowchart.tasks.every(task => this.methods.has(task.id));
+  }
+
+  stop() {
+    this.stopped = true;
+  }
+
+  async run({ signal } = {}) {
+    if (!this.flowchart) throw new Error("Initialize a workflow before running");
+    if (!this.isComplete()) {
+      const missing = this.flowchart.tasks
+        .filter(task => !this.methods.has(task.id))
+        .map(task => task.id);
+      throw new Error(`Assign a method to every workflow task; missing: ${missing.join(", ")}`);
+    }
+    if (this.running) throw new Error("This worker is already running");
+
+    this.stopped = false;
+    this.running = true;
+    try {
+      while (!this.stopped && !signal?.aborted) {
+        let didWork = false;
+        try {
+          didWork = await this.runCycle();
+        } catch (error) {
+          this.onError(error);
+        }
+        if (!didWork && !this.stopped && !signal?.aborted) {
+          await this.sleep(signal);
+        }
+      }
+    } finally {
+      this.running = false;
+    }
+  }
+
+  async runCycle() {
+    const escapedTypeName = this.typeName.replace(/'/g, "''");
+    const filter = encodeURIComponent(
+      `typeName eq '${escapedTypeName}' and typeVersion eq ${this.typeVersion} and (state eq 'idle' or state eq 'running')`
+    );
+    const workflows = await this.request(
+      `/workflowList/maxEntries/${this.maxEntries}?%24filter=${filter}`
+    );
+    if (!Array.isArray(workflows)) throw new Error("Workflow list API response must be an array");
+
+    workflows.sort((left, right) =>
+      Number(right.state === "running") - Number(left.state === "running")
+    );
+
+    for (const workflow of workflows) {
+      const taskStates = workflow.workflowState || {};
+      if (this.flowchart.tasks.some(task => taskStates[task.id]?.state === "error")) {
+        await this.request(`/workflow/state/${encodeURIComponent(workflow.id)}/error`, { method: "PATCH" });
+        return true;
+      }
+
+      const endPredecessors = this.flowchart.predecessors.get("END");
+      if (this.flowchart.tasks.every(task => taskStates[task.id]?.state === "finished") &&
+          endPredecessors.every(id => taskStates[id]?.state === "finished")) {
+        await this.request(`/workflow/state/${encodeURIComponent(workflow.id)}/finished`, { method: "PATCH" });
+        return true;
+      }
+
+      const available = this.flowchart.tasks.filter(task =>
+        !Object.prototype.hasOwnProperty.call(taskStates, task.id) &&
+        this.flowchart.predecessors.get(task.id).every(id => taskStates[id]?.state === "finished")
+      );
+
+      for (const task of available) {
+        let created;
+        try {
+          created = await this.request(
+            `/workflow/tasks/${encodeURIComponent(workflow.id)}/${encodeURIComponent(task.id)}`,
+            { method: "POST", body: { payload: task.payload } }
+          );
+        } catch (error) {
+          if (error instanceof WorkflowApiError && error.status === 409) continue;
+          throw error;
+        }
+
+        if (workflow.state === "idle") {
+          await this.request(`/workflow/state/${encodeURIComponent(workflow.id)}/running`, { method: "PATCH" });
+        }
+        const runningWorkflow = await this.request(
+          `/workflow/tasks/${encodeURIComponent(workflow.id)}/${encodeURIComponent(task.id)}/running`,
+          { method: "PATCH", body: {} }
+        );
+        await this.executeTask(workflow.id, task, runningWorkflow || created);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  async executeTask(workflowId, task, workflow) {
+    let result;
+    try {
+      const returned = await this.methods.get(task.id)(JSON.stringify(workflow));
+      if (typeof returned !== "string") throw new TypeError("Task methods must return a JSON string");
+      result = JSON.parse(returned);
+      if (!result || !["finished", "error"].includes(result.state)) {
+        throw new Error('Task result must include state "finished" or "error"');
+      }
+      if (!Object.prototype.hasOwnProperty.call(result, "payload")) result.payload = {};
+      JSON.stringify(result.payload);
+    } catch (error) {
+      result = { state: "error", payload: { errorMessage: String(error?.message || error) } };
+    }
+
+    const taskResultWorkflow = await this.request(
+      `/workflow/tasks/${encodeURIComponent(workflowId)}/${encodeURIComponent(task.id)}/${result.state}`,
+      { method: "PATCH", body: { payload: result.payload } }
+    );
+    if (result.state === "error") {
+      await this.request(`/workflow/state/${encodeURIComponent(workflowId)}/error`, { method: "PATCH" });
+      return;
+    }
+
+    const taskStates = taskResultWorkflow?.workflowState || {};
+    if (this.flowchart.tasks.every(candidate => taskStates[candidate.id]?.state === "finished") &&
+        this.flowchart.predecessors.get("END").every(id => taskStates[id]?.state === "finished")) {
+      await this.request(`/workflow/state/${encodeURIComponent(workflowId)}/finished`, { method: "PATCH" });
+    }
+  }
+
+  async request(path, { method = "GET", body } = {}) {
+    const headers = { Authorization: `Bearer ${this.token}` };
+    const options = { method, headers };
+    if (body !== undefined) {
+      headers["Content-Type"] = "application/json";
+      options.body = JSON.stringify(body);
+    }
+    const response = await this.fetch(`${this.apiUrl}${path}`, options);
+    const text = await response.text();
+    let payload = null;
+    if (text) {
+      try { payload = JSON.parse(text); }
+      catch { throw new Error(`Workflow API returned invalid JSON (${response.status})`); }
+    }
+    if (!response.ok) {
+      throw new WorkflowApiError(
+        response.status,
+        payload?.error || `Workflow API request failed with HTTP ${response.status}`
+      );
+    }
+    return payload;
+  }
+
+  sleep(signal) {
+    return new Promise(resolve => {
+      const finish = () => {
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", finish);
+        resolve();
+      };
+      const timer = setTimeout(finish, this.pollIntervalMs);
+      signal?.addEventListener("abort", finish, { once: true });
+    });
+  }
+}
+
+module.exports = { WorkflowWorker, WorkflowApiError };

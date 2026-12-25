@@ -1,0 +1,158 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { parseMermaidFlowchart } = require("../SDK/Nodejs/mermaid-flowchart");
+const { WorkflowWorker } = require("../SDK/Nodejs/workflow-worker");
+
+test("parses task payloads, dependencies, and excludes END from tasks", () => {
+  const flowchart = parseMermaidFlowchart(`
+    flowchart TD
+    validate[{"required": true}] --> save[{"table": "documents"}]
+    save --> END
+  `);
+
+  assert.deepEqual(flowchart.tasks.map(task => task.id), ["validate", "save"]);
+  assert.deepEqual(flowchart.tasks[0].payload, { required: true });
+  assert.deepEqual(flowchart.tasks[1].payload, { table: "documents" });
+  assert.deepEqual(flowchart.predecessors.get("save"), ["validate"]);
+});
+
+test("decodes Mermaid quote entities in JSON node labels", () => {
+  const flowchart = parseMermaidFlowchart(
+    'flowchart TD\n  validate["{#quot;required#quot;: true}"] --> END'
+  );
+
+  assert.deepEqual(flowchart.tasks[0].payload, { required: true });
+});
+
+test("accepts parallel branches and validates their join prerequisites", () => {
+  const flowchart = parseMermaidFlowchart(`
+    graph LR
+    start --> left
+    start --> right
+    left --> END
+    right --> END
+  `);
+
+  assert.deepEqual(flowchart.predecessors.get("END"), ["left", "right"]);
+  assert.deepEqual(flowchart.tasks.map(task => task.id), ["start", "left", "right"]);
+});
+
+test("rejects missing END nodes, cycles, and task nodes without an END path", () => {
+  assert.throws(() => parseMermaidFlowchart("flowchart TD\n  task --> next"));
+  assert.throws(() => parseMermaidFlowchart("flowchart TD\n  task --> loop\n  loop --> task\n  loop --> END"));
+  assert.throws(() => parseMermaidFlowchart("flowchart TD\n  task --> END\n  orphan"));
+});
+
+test("worker creates, runs, and finishes an eligible task", async () => {
+  const workflow = {
+    id: 7,
+    typeName: "sample",
+    typeVersion: 1,
+    state: "idle",
+    workflowState: {}
+  };
+  const calls = [];
+  const fetchImpl = async (url, options) => {
+    const requestUrl = new URL(url);
+    const path = requestUrl.pathname;
+    calls.push({ path, method: options.method, authorization: options.headers.Authorization });
+
+    if (path.startsWith("/workflowList/")) {
+      assert.equal(
+        requestUrl.searchParams.get("$filter"),
+        "typeName eq 'sample' and typeVersion eq 1 and (state eq 'idle' or state eq 'running')"
+      );
+      return new Response(JSON.stringify([workflow]), { status: 200 });
+    }
+    if (path === "/workflow/tasks/7/first" && options.method === "POST") {
+      workflow.workflowState.first = { state: "assigned", updateDate: 1, payload: { count: 2 } };
+      return new Response(JSON.stringify(workflow), { status: 200 });
+    }
+    if (path === "/workflow/tasks/7/first/running" && options.method === "PATCH") {
+      workflow.workflowState.first.state = "running";
+      return new Response(JSON.stringify(workflow), { status: 200 });
+    }
+    if (path === "/workflow/state/7/running") {
+      workflow.state = "running";
+      return new Response(null, { status: 204 });
+    }
+    if (path === "/workflow/tasks/7/first/finished" && options.method === "PATCH") {
+      workflow.workflowState.first.state = "finished";
+      return new Response(JSON.stringify(workflow), { status: 200 });
+    }
+    if (path === "/workflow/state/7/finished") {
+      workflow.state = "finished";
+      return new Response(null, { status: 204 });
+    }
+    throw new Error(`Unexpected request ${options.method} ${path}`);
+  };
+
+  const worker = new WorkflowWorker({
+    apiUrl: "http://workflow.test",
+    token: "test-token",
+    fetchImpl
+  });
+  worker.initializeWithMermaid("sample", 1, "flowchart TD\n  first[{\"count\":2}] --> END");
+  worker.assignMethod("first", workflowJson => {
+    const state = JSON.parse(workflowJson);
+    assert.equal(state.state, "running");
+    assert.equal(state.workflowState.first.state, "running");
+    assert.deepEqual(state.workflowState.first.payload, { count: 2 });
+    return JSON.stringify({ state: "finished", payload: { result: "ok" } });
+  });
+
+  assert.equal(worker.isComplete(), true);
+  assert.equal(await worker.runCycle(), true);
+  assert.equal(workflow.state, "finished");
+  assert.equal(workflow.workflowState.first.state, "finished");
+  assert.ok(calls.every(call => call.authorization === "Bearer test-token"));
+});
+
+test("initializes a worker from the workflow-definition API", async () => {
+  let requestedUrl;
+  const worker = new WorkflowWorker({
+    apiUrl: "http://workflow.test",
+    token: "test-token",
+    fetchImpl: async (url, options) => {
+      requestedUrl = new URL(url);
+      assert.equal(options.headers.Authorization, "Bearer test-token");
+      return new Response(JSON.stringify({
+        typeName: "sample",
+        typeVersion: 1,
+        definition: "flowchart TD\n  first --> END"
+      }), { status: 200 });
+    }
+  });
+
+  await worker.initializeFromApi("sample", 1);
+  assert.equal(requestedUrl.pathname, "/workflowDefinition/sample/1");
+  assert.equal(worker.isComplete(), false);
+  worker.assignMethod("first", () => JSON.stringify({ state: "finished" }));
+  assert.equal(worker.isComplete(), true);
+});
+
+test("task method exceptions are persisted as task and workflow errors", async () => {
+  const requests = [];
+  const worker = new WorkflowWorker({
+    apiUrl: "http://workflow.test",
+    token: "test-token",
+    fetchImpl: async (url, options) => {
+      requests.push({ path: new URL(url).pathname, options });
+      return new Response(null, { status: 204 });
+    }
+  });
+  worker.initializeWithMermaid("sample", 1, "flowchart TD\n  first --> END");
+  worker.assignMethod("first", () => {
+    throw new Error("task failed");
+  });
+
+  await worker.executeTask("7", { id: "first" }, {
+    workflowState: { first: { state: "running", payload: {} } }
+  });
+
+  assert.equal(requests[0].path, "/workflow/tasks/7/first/error");
+  assert.deepEqual(JSON.parse(requests[0].options.body), {
+    payload: { errorMessage: "task failed" }
+  });
+  assert.equal(requests[1].path, "/workflow/state/7/error");
+});

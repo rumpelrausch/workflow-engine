@@ -38,7 +38,7 @@ Main tasks:
 - Workflow state can be monitored via SSE.
 - API and SSE services supply at least 50 simultaneous connections.
 - A Workflow instance is represented by this structure:
-  ```json
+  ```jsonc
   {
     "id": <integer>, // instance ID
     "typeName": <string>, // type of workflow
@@ -98,7 +98,7 @@ Main tasks:
     Returns 204 with no body on success.
   - POST /workflow/tasks/$workflowId/$taskName
     Body:
-    ```json
+    ```jsonc
       {
         "payload": {} // may be empty or contain arbitrary data
       }
