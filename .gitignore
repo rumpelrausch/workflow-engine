@@ -1,0 +1,16 @@
+# Local environment secrets
+.env
+!.env.example
+
+# Node.js dependencies and generated files
+node_modules/
+coverage/
+npm-debug.log*
+
+# MariaDB persistent data
+mariadb/data/*
+!mariadb/data/.gitkeep
+
+# OS/editor artifacts
+.DS_Store
+*.swp

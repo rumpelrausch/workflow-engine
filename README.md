@@ -1,0 +1,130 @@
+# Workflow Engine
+
+A Node.js workflow coordination service backed by MariaDB. Workers are external; this service stores workflow instances and tasks but does not execute or control worker processes.
+
+## Start
+
+Development mode shares the source directory with the API container and restarts on source changes:
+
+```bash
+docker compose up --build
+```
+
+Production mode uses immutable images:
+
+```bash
+docker compose -f docker-compose.prod.yml up --build -d
+```
+
+API and database ports, database credentials, bearer token, mutex lifetime, and internal mutex URL are read from `.env`. Copy `.env.example` to `.env` and change `BEARER_TOKEN` for a real deployment.
+
+## Infrastructure
+
+- `api`: HTTP API and SSE service
+- `mariadb`: persistent workflow and template storage
+- `mutex`: in-memory, internal-only task mutex service; no host port is published
+
+MariaDB configuration is stored in `mariadb/config`, and database files are stored in `mariadb/data`. These directories are mounted outside the containers. Both compose files publish the API and MariaDB ports from `.env`.
+
+## Authentication
+
+All API requests except the SSE endpoint require:
+
+```http
+Authorization: Bearer <BEARER_TOKEN>
+```
+
+`GET /events/workflow/{workflowId}` is public and does not require a bearer token.
+
+## Templates
+
+Templates are the initial empty definition registry. They are identified by `typeName` and integer `typeVersion`.
+
+- `GET /workflowDefinition/{typeName}/{typeVersion}`
+- `GET /workflowDefinitions`
+- `POST /workflowDefinition`
+- `POST|PUT|PATCH /workflowDefinition/{typeName}/{typeVersion}`
+- `DELETE /workflowDefinition/{typeName}/{typeVersion}`
+
+Create or replace a template:
+
+```json
+{
+  "typeName": "document-review",
+  "typeVersion": 1,
+  "definition": "{\"steps\":[\"approval\"]}"
+}
+```
+
+Creating a workflow instance does not require a template to exist.
+
+## Workflows and tasks
+
+Workflow instances are permanent. A new instance starts in `idle` with an empty `workflowState`. Each instance also has four optional string fields, `filterValue1` through `filterValue4`, which are stored in MariaDB and returned in workflow JSON (unset values are `null`). Supply any of them when creating an instance:
+
+```json
+{
+  "filterValue1": "customer-123",
+  "filterValue2": "region-west"
+}
+```
+
+Values may be up to 255 characters. The API supports:
+
+- `POST /workflow/{typeName}/{typeVersion}`
+- `GET /workflow/{id}`
+- `GET /workflowList/maxDays/{maxDays}`
+- `GET /workflowList/maxEntries/{maxEntries}`
+- `PATCH /workflow/state/{workflowId}/{state}`
+- `PATCH /workflow/state/{workflowId}` to update one or more filter values
+
+The filter-value PATCH accepts a partial JSON object containing any of `filterValue1` through `filterValue4`. Omitted values remain unchanged; a value of `null` clears that field. It returns 204 on success and broadcasts the updated workflow state to connected SSE clients.
+
+Both workflow-list endpoints accept an optional OData-like `$filter` query parameter. Expressions can compare `state`, `typeName`, `typeVersion`, or any of `filterValue1` through `filterValue4` using `eq`, `ne`, `gt`, `ge`, `lt`, or `le`; use quoted string values for `state` and `typeName`, integer values for `typeVersion`, and `null` where appropriate. Numerical operators on filter values compare their numeric contents (for example, `filterValue1 gt 10`); rows with non-numeric values do not match. Combine comparisons using `and`, `or`, `not`, and parentheses. For example:
+
+```text
+GET /workflowList/maxEntries/100?$filter=filterValue1%20eq%20'customer-123'%20and%20filterValue2%20ne%20null
+```
+
+Only these seven fields can be referenced. Invalid filter expressions return 422.
+
+Workflow state transitions accepted by the API are `running`, `finished`, and `error`.
+
+A task is created with:
+
+```http
+POST /workflow/tasks/{workflowId}/{taskName}
+Content-Type: application/json
+
+{"payload":{"document":"invoice.pdf"}}
+```
+
+New tasks are `assigned`. Duplicate task names return 409, and a task mutex conflict also returns 409. Mutexes are held for `TASK_MUTEX_LIFETIME_SECONDS` (15 seconds by default) and use the key `{workflowId}:{taskName}`.
+
+Update task state with:
+
+```http
+PATCH /workflow/tasks/{workflowId}/{taskName}/{state}
+Content-Type: application/json
+
+{"payload":{"workerResult":"complete"}}
+```
+
+Only `running`, `finished`, and `error` are accepted. `running` is allowed from `assigned` or `running`. `finished` is allowed from `running` or `finished`; `error` is allowed from `running` or `error`. Invalid prerequisites return 422. An invalid state returns 428, while unknown workflows or tasks return 404.
+
+If a create-task request disconnects before the database transaction is committed, the request is aborted and no task data is retained.
+
+## Monitoring
+
+Open an SSE stream:
+
+```text
+GET /events/workflow/{workflowId}
+Accept: text/event-stream
+```
+
+The stream immediately sends the complete workflow state and sends it again after workflow-state changes or task additions/state changes. SSE and HTTP use the same Express process, designed to support at least 50 simultaneous connections.
+
+## API specification
+
+`GET /meta` returns the OpenAPI JSON document. It requires bearer authentication.

@@ -1,0 +1,69 @@
+const mysql = require("mysql2/promise");
+
+const pool = mysql.createPool({
+  host: process.env.DB_HOST || "mariadb",
+  port: Number(process.env.DB_PORT || 3306),
+  user: process.env.MARIADB_USER || "workflow",
+  password: process.env.MARIADB_PASSWORD || "workflow",
+  database: process.env.MARIADB_DATABASE || "workflow",
+  waitForConnections: true,
+  connectionLimit: 20,
+  queueLimit: 0,
+  namedPlaceholders: true
+});
+
+async function initialize() {
+  await pool.execute(`
+    CREATE TABLE IF NOT EXISTS workflow_templates (
+      type_name VARCHAR(255) NOT NULL,
+      type_version INT NOT NULL,
+      definition LONGTEXT NOT NULL,
+      update_date BIGINT NOT NULL,
+      PRIMARY KEY (type_name, type_version)
+    )
+  `);
+  await pool.execute(`
+    CREATE TABLE IF NOT EXISTS workflow_instances (
+      id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+      type_name VARCHAR(255) NOT NULL,
+      type_version INT NOT NULL,
+      create_date BIGINT UNSIGNED NOT NULL,
+      update_date BIGINT UNSIGNED NOT NULL,
+      state VARCHAR(16) NOT NULL,
+      filter_value1 VARCHAR(255) NULL,
+      filter_value2 VARCHAR(255) NULL,
+      filter_value3 VARCHAR(255) NULL,
+      filter_value4 VARCHAR(255) NULL,
+      PRIMARY KEY (id),
+      INDEX workflow_lookup (type_name, type_version, state)
+    )
+  `);
+
+  const [instanceColumns] = await pool.execute(
+    `SELECT COLUMN_NAME FROM information_schema.COLUMNS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'workflow_instances'`
+  );
+  const existingColumns = new Set(instanceColumns.map(column => column.COLUMN_NAME));
+  for (let i = 1; i <= 4; i++) {
+    const columnName = `filter_value${i}`;
+    if (!existingColumns.has(columnName)) {
+      await pool.execute(
+        `ALTER TABLE workflow_instances ADD COLUMN ${columnName} VARCHAR(255) NULL`
+      );
+    }
+  }
+  await pool.execute(`
+    CREATE TABLE IF NOT EXISTS workflow_tasks (
+      workflow_id BIGINT UNSIGNED NOT NULL,
+      task_name VARCHAR(255) NOT NULL,
+      state VARCHAR(16) NOT NULL,
+      update_date BIGINT UNSIGNED NOT NULL,
+      payload JSON NOT NULL,
+      PRIMARY KEY (workflow_id, task_name),
+      CONSTRAINT fk_workflow_task FOREIGN KEY (workflow_id)
+        REFERENCES workflow_instances(id) ON DELETE CASCADE
+    )
+  `);
+}
+
+module.exports = { pool, initialize };

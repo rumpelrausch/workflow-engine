@@ -1,0 +1,554 @@
+require("dotenv").config();
+const express = require("express");
+const { pool, initialize } = require("./db");
+const { parseWorkflowFilter } = require("./workflow-filter");
+
+const app = express();
+app.disable("x-powered-by");
+app.use(express.json({ limit: "10mb" }));
+
+const port = Number(process.env.API_PORT || 3000);
+const token = process.env.BEARER_TOKEN || "development-token";
+const mutexUrl = process.env.MUTEX_URL || "http://mutex:3001";
+const mutexLifetime = Number(process.env.TASK_MUTEX_LIFETIME_SECONDS || 15);
+
+app.use((req, res, next) => {
+  if (req.method === "GET" && /^\/events\/workflow\/[^/]+$/.test(req.path)) {
+    return next();
+  }
+  if (!req.headers.authorization || req.headers.authorization !== `Bearer ${token}`) {
+    return res.status(401).json({ error: "unauthorized" });
+  }
+  next();
+});
+
+function nowSeconds() {
+  return Math.floor(Date.now() / 1000);
+}
+
+function parsePayload(value) {
+  if (value == null) return {};
+  if (typeof value === "string") {
+    try { return JSON.parse(value); } catch { return {}; }
+  }
+  return value;
+}
+
+async function getWorkflow(id) {
+  const [rows] = await pool.execute(
+    `SELECT id, type_name, type_version, create_date, update_date, state,
+            filter_value1, filter_value2, filter_value3, filter_value4
+     FROM workflow_instances WHERE id = ?`,
+    [id]
+  );
+  if (!rows.length) return null;
+  const workflow = rows[0];
+  const [taskRows] = await pool.execute(
+    "SELECT task_name, state, update_date, payload FROM workflow_tasks WHERE workflow_id = ?",
+    [id]
+  );
+  const workflowState = {};
+  for (const task of taskRows) {
+    workflowState[task.task_name] = {
+      state: task.state,
+      updateDate: Number(task.update_date),
+      payload: parsePayload(task.payload)
+    };
+  }
+  return {
+    id: Number(workflow.id),
+    typeName: workflow.type_name,
+    typeVersion: Number(workflow.type_version),
+    createDate: Number(workflow.create_date),
+    updateDate: Number(workflow.update_date),
+    state: workflow.state,
+    filterValue1: workflow.filter_value1,
+    filterValue2: workflow.filter_value2,
+    filterValue3: workflow.filter_value3,
+    filterValue4: workflow.filter_value4,
+    workflowState
+  };
+}
+
+const sseClients = new Map();
+
+function publishWorkflow(workflowId, workflow) {
+  const clients = sseClients.get(String(workflowId));
+  if (!clients) return;
+  const frame = `event: workflow\ndata: ${JSON.stringify(workflow)}\n\n`;
+  for (const res of clients) res.write(frame);
+}
+
+async function acquireMutex(key) {
+  const response = await fetch(`${mutexUrl}/mutex/acquire`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ key, lifetimeSeconds: mutexLifetime })
+  });
+  if (response.status === 409) return false;
+  if (!response.ok) throw new Error(`mutex service returned ${response.status}`);
+  return true;
+}
+
+const openapiSpec = {
+  openapi: "3.0.3",
+  info: { title: "Workflow Engine API", version: "1.0.0" },
+  servers: [{ url: "/" }],
+  components: {
+    securitySchemes: {
+      bearerAuth: { type: "http", scheme: "bearer" }
+    },
+    schemas: {
+      WorkflowInstance: {
+        type: "object",
+        properties: {
+          id: { type: "integer" },
+          typeName: { type: "string" },
+          typeVersion: { type: "integer" },
+          createDate: { type: "integer" },
+          updateDate: { type: "integer" },
+          state: { type: "string", enum: ["idle", "running", "finished", "error"] },
+          filterValue1: { type: "string", nullable: true },
+          filterValue2: { type: "string", nullable: true },
+          filterValue3: { type: "string", nullable: true },
+          filterValue4: { type: "string", nullable: true },
+          workflowState: { type: "object", additionalProperties: true }
+        }
+      }
+    }
+  },
+  security: [{ bearerAuth: [] }],
+  paths: {
+    "/workflowDefinition/{typeName}/{typeVersion}": {
+      get: { summary: "Get a workflow definition", responses: { "200": { description: "Definition" }, "404": { description: "Not found" } } },
+      put: { summary: "Create or replace a workflow definition", responses: { "200": { description: "Updated" } } },
+      patch: { summary: "Create or update a workflow definition", responses: { "200": { description: "Updated" } } },
+      delete: { summary: "Delete a workflow definition", responses: { "204": { description: "Deleted" } } }
+    },
+    "/workflow/{typeName}/{typeVersion}": {
+      post: {
+        summary: "Create a workflow instance",
+        requestBody: {
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                properties: {
+                  filterValue1: { type: "string", nullable: true, maxLength: 255 },
+                  filterValue2: { type: "string", nullable: true, maxLength: 255 },
+                  filterValue3: { type: "string", nullable: true, maxLength: 255 },
+                  filterValue4: { type: "string", nullable: true, maxLength: 255 }
+                }
+              }
+            }
+          }
+        },
+        responses: { "200": { description: "Workflow instance", content: { "application/json": { schema: { $ref: "#/components/schemas/WorkflowInstance" } } } } }
+      }
+    },
+    "/workflow/{id}": {
+      get: { summary: "Get a workflow instance", responses: { "200": { description: "Workflow" }, "404": { description: "Not found" } } }
+    },
+    "/workflowList/maxDays/{maxDays}": {
+      get: {
+        summary: "List recent workflows",
+        parameters: [
+          { name: "maxDays", in: "path", required: true, schema: { type: "number", minimum: 0 } },
+          { name: "$filter", in: "query", required: false, schema: { type: "string" }, description: "OData-like filter for state, typeName, typeVersion, and filterValue1 through filterValue4" }
+        ],
+        responses: { "200": { description: "Workflow list" }, "422": { description: "Invalid filter" } }
+      }
+    },
+    "/workflowList/maxEntries/{maxEntries}": {
+      get: {
+        summary: "List the newest workflows",
+        parameters: [
+          { name: "maxEntries", in: "path", required: true, schema: { type: "integer", minimum: 0 } },
+          { name: "$filter", in: "query", required: false, schema: { type: "string" }, description: "OData-like filter for state, typeName, typeVersion, and filterValue1 through filterValue4" }
+        ],
+        responses: { "200": { description: "Workflow list" }, "422": { description: "Invalid filter" } }
+      }
+    },
+    "/workflow/state/{workflowId}": {
+      patch: {
+        summary: "Update workflow filter values",
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                minProperties: 1,
+                properties: {
+                  filterValue1: { type: "string", nullable: true, maxLength: 255 },
+                  filterValue2: { type: "string", nullable: true, maxLength: 255 },
+                  filterValue3: { type: "string", nullable: true, maxLength: 255 },
+                  filterValue4: { type: "string", nullable: true, maxLength: 255 }
+                }
+              }
+            }
+          }
+        },
+        responses: { "204": { description: "Filter values updated" }, "404": { description: "Workflow not found" }, "422": { description: "Invalid filter values" } }
+      }
+    },
+    "/workflow/tasks/{workflowId}/{taskName}": {
+      post: { summary: "Add a task", responses: { "201": { description: "Workflow" }, "409": { description: "Mutex or task conflict" } } }
+    },
+    "/workflow/tasks/{workflowId}/{taskName}/{state}": {
+      patch: { summary: "Update a task", responses: { "200": { description: "Workflow" }, "422": { description: "Prerequisite failed" }, "428": { description: "Invalid state" } } }
+    },
+    "/events/workflow/{workflowId}": {
+      get: { summary: "Watch workflow task changes", security: [], responses: { "200": { description: "Server-sent events" } } }
+    }
+  }
+};
+
+app.get("/meta", (req, res) => {
+  res.type("application/json").send(openapiSpec);
+});
+
+app.get("/workflowDefinition/:typeName/:typeVersion", async (req, res, next) => {
+  try {
+    const [rows] = await pool.execute(
+      "SELECT type_name, type_version, definition FROM workflow_templates WHERE type_name = ? AND type_version = ?",
+      [req.params.typeName, Number(req.params.typeVersion)]
+    );
+    if (!rows.length) return res.status(404).json({ error: "workflow definition not found" });
+    res.json({
+      typeName: rows[0].type_name,
+      typeVersion: Number(rows[0].type_version),
+      definition: rows[0].definition
+    });
+  } catch (error) { next(error); }
+});
+
+async function saveTemplate(req, res, next) {
+  const typeName = req.params.typeName || req.body.typeName;
+  const typeVersion = req.params.typeVersion == null ? req.body.typeVersion : req.params.typeVersion;
+  const definition = req.body.definition;
+  if (typeof typeName !== "string" || typeName.length === 0 ||
+      !Number.isInteger(Number(typeVersion)) || typeof definition !== "string") {
+    return res.status(422).json({ error: "typeName, integer typeVersion, and string definition are required" });
+  }
+  try {
+    await pool.execute(
+      `INSERT INTO workflow_templates (type_name, type_version, definition, update_date)
+       VALUES (?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE definition = VALUES(definition), update_date = VALUES(update_date)`,
+      [typeName, Number(typeVersion), definition, nowSeconds()]
+    );
+    res.status(200).json({
+      typeName,
+      typeVersion: Number(typeVersion),
+      definition
+    });
+  } catch (error) { next(error); }
+}
+
+app.post("/workflowDefinition", saveTemplate);
+app.post("/workflowDefinition/:typeName/:typeVersion", saveTemplate);
+app.put("/workflowDefinition/:typeName/:typeVersion", saveTemplate);
+app.patch("/workflowDefinition/:typeName/:typeVersion", saveTemplate);
+
+app.get("/workflowDefinitions", async (req, res, next) => {
+  try {
+    const [rows] = await pool.execute(
+      "SELECT type_name, type_version, definition FROM workflow_templates ORDER BY type_name, type_version"
+    );
+    res.json(rows.map(row => ({
+      typeName: row.type_name,
+      typeVersion: Number(row.type_version),
+      definition: row.definition
+    })));
+  } catch (error) { next(error); }
+});
+
+app.delete("/workflowDefinition/:typeName/:typeVersion", async (req, res, next) => {
+  try {
+    const [result] = await pool.execute(
+      "DELETE FROM workflow_templates WHERE type_name = ? AND type_version = ?",
+      [req.params.typeName, Number(req.params.typeVersion)]
+    );
+    if (!result.affectedRows) return res.status(404).json({ error: "workflow definition not found" });
+    res.status(204).end();
+  } catch (error) { next(error); }
+});
+
+app.post("/workflow/:typeName/:typeVersion", async (req, res, next) => {
+  try {
+    const body = req.body || {};
+    const filterValues = [1, 2, 3, 4].map(index => body[`filterValue${index}`] ?? null);
+    if (filterValues.some(value => value !== null && (typeof value !== "string" || value.length > 255))) {
+      return res.status(422).json({ error: "filterValue1 through filterValue4 must be strings of at most 255 characters or null" });
+    }
+    const createDate = nowSeconds();
+    const [result] = await pool.execute(
+      `INSERT INTO workflow_instances
+       (type_name, type_version, create_date, update_date, state,
+        filter_value1, filter_value2, filter_value3, filter_value4)
+       VALUES (?, ?, ?, ?, 'idle', ?, ?, ?, ?)`,
+      [req.params.typeName, Number(req.params.typeVersion), createDate, createDate, ...filterValues]
+    );
+    const workflow = await getWorkflow(result.insertId);
+    res.status(200).json(workflow);
+  } catch (error) { next(error); }
+});
+
+app.get("/workflow/:id", async (req, res, next) => {
+  try {
+    const workflow = await getWorkflow(req.params.id);
+    if (!workflow) return res.status(404).json({ error: "workflow not found" });
+    res.json(workflow);
+  } catch (error) { next(error); }
+});
+
+app.get("/workflowList/maxDays/:maxDays", async (req, res, next) => {
+  try {
+    const maxDays = Number(req.params.maxDays);
+    if (!Number.isFinite(maxDays) || maxDays < 0) return res.status(422).json({ error: "maxDays must be non-negative" });
+    let filter;
+    try { filter = parseWorkflowFilter(req.query["$filter"]); }
+    catch (error) { return res.status(422).json({ error: `invalid $filter: ${error.message}` }); }
+    const cutoff = nowSeconds() - maxDays * 86400;
+    const [rows] = await pool.execute(
+      `SELECT id FROM workflow_instances
+       WHERE create_date >= ?${filter.sql ? ` AND ${filter.sql}` : ""}
+       ORDER BY create_date DESC, id DESC`,
+      [cutoff, ...filter.values]
+    );
+    const workflows = await Promise.all(rows.map(row => getWorkflow(row.id)));
+    res.json(workflows);
+  } catch (error) { next(error); }
+});
+
+app.get("/workflowList/maxEntries/:maxEntries", async (req, res, next) => {
+  try {
+    const maxEntries = Number(req.params.maxEntries);
+    if (!Number.isInteger(maxEntries) || maxEntries < 0) return res.status(422).json({ error: "maxEntries must be non-negative" });
+    let filter;
+    try { filter = parseWorkflowFilter(req.query["$filter"]); }
+    catch (error) { return res.status(422).json({ error: `invalid $filter: ${error.message}` }); }
+    const [rows] = await pool.execute(
+      `SELECT id FROM workflow_instances${filter.sql ? ` WHERE ${filter.sql}` : ""}
+       ORDER BY create_date DESC, id DESC LIMIT ?`,
+      [...filter.values, maxEntries]
+    );
+    const workflows = await Promise.all(rows.map(row => getWorkflow(row.id)));
+    res.json(workflows);
+  } catch (error) { next(error); }
+});
+
+app.patch("/workflow/state/:workflowId", async (req, res, next) => {
+  try {
+    const body = req.body || {};
+    const fields = [1, 2, 3, 4]
+      .filter(index => Object.prototype.hasOwnProperty.call(body, `filterValue${index}`))
+      .map(index => ({
+        column: `filter_value${index}`,
+        value: body[`filterValue${index}`]
+      }));
+    if (!fields.length || fields.some(({ value }) =>
+      value !== null && (typeof value !== "string" || value.length > 255))) {
+      return res.status(422).json({ error: "Provide at least one filterValue1 through filterValue4 as a string of at most 255 characters or null" });
+    }
+
+    const assignments = fields.map(({ column }) => `${column} = ?`);
+    const values = fields.map(({ value }) => value);
+    values.push(nowSeconds(), req.params.workflowId);
+    const [result] = await pool.execute(
+      `UPDATE workflow_instances SET ${assignments.join(", ")}, update_date = ? WHERE id = ?`,
+      values
+    );
+    if (!result.affectedRows) {
+      const [rows] = await pool.execute("SELECT id FROM workflow_instances WHERE id = ?", [req.params.workflowId]);
+      if (!rows.length) return res.status(404).json({ error: "workflow not found" });
+    }
+    const workflow = await getWorkflow(req.params.workflowId);
+    publishWorkflow(req.params.workflowId, workflow);
+    res.status(204).end();
+  } catch (error) { next(error); }
+});
+
+app.patch("/workflow/state/:workflowId/:state", async (req, res, next) => {
+  try {
+    if (!["running", "finished", "error"].includes(req.params.state)) {
+      return res.status(428).json({ error: "state must be running, finished, or error" });
+    }
+    const [result] = await pool.execute(
+      "UPDATE workflow_instances SET state = ?, update_date = ? WHERE id = ?",
+      [req.params.state, nowSeconds(), req.params.workflowId]
+    );
+    if (!result.affectedRows) return res.status(404).json({ error: "workflow not found" });
+    const workflow = await getWorkflow(req.params.workflowId);
+    publishWorkflow(req.params.workflowId, workflow);
+    res.status(204).end();
+  } catch (error) { next(error); }
+});
+
+app.post("/workflow/tasks/:workflowId/:taskName", async (req, res, next) => {
+  const connection = await pool.getConnection();
+  try {
+    await connection.beginTransaction();
+    const [workflowRows] = await connection.execute(
+      "SELECT id, type_name FROM workflow_instances WHERE id = ? FOR UPDATE",
+      [req.params.workflowId]
+    );
+    if (!workflowRows.length) {
+      await connection.rollback();
+      return res.status(404).json({ error: "workflow not found" });
+    }
+    const [existing] = await connection.execute(
+      "SELECT task_name FROM workflow_tasks WHERE workflow_id = ? AND task_name = ?",
+      [req.params.workflowId, req.params.taskName]
+    );
+    if (existing.length) {
+      await connection.rollback();
+      return res.status(409).json({ error: "task already exists" });
+    }
+
+    const mutexKey = `${req.params.workflowId}:${req.params.taskName}`;
+    const mutexCreated = await acquireMutex(mutexKey);
+    if (!mutexCreated) {
+      await connection.rollback();
+      return res.status(409).json({ error: "task mutex already exists" });
+    }
+
+    if (req.aborted) {
+      await connection.rollback();
+      return;
+    }
+    const timestamp = nowSeconds();
+    const payload = req.body && Object.prototype.hasOwnProperty.call(req.body, "payload")
+      ? req.body.payload
+      : {};
+    await connection.execute(
+      "INSERT INTO workflow_tasks (workflow_id, task_name, state, update_date, payload) VALUES (?, ?, 'assigned', ?, ?)",
+      [req.params.workflowId, req.params.taskName, timestamp, JSON.stringify(payload)]
+    );
+    await connection.execute(
+      "UPDATE workflow_instances SET update_date = ? WHERE id = ?",
+      [timestamp, req.params.workflowId]
+    );
+    await connection.commit();
+
+    if (req.aborted) return;
+    const workflow = await getWorkflow(req.params.workflowId);
+    publishWorkflow(req.params.workflowId, workflow);
+    res.status(200).json(workflow);
+  } catch (error) {
+    await connection.rollback().catch(() => {});
+    next(error);
+  } finally {
+    connection.release();
+  }
+});
+
+app.patch("/workflow/tasks/:workflowId/:taskName/:state", async (req, res, next) => {
+  const connection = await pool.getConnection();
+  try {
+    await connection.beginTransaction();
+    const [workflowRows] = await connection.execute(
+      "SELECT id FROM workflow_instances WHERE id = ?",
+      [req.params.workflowId]
+    );
+    if (!workflowRows.length) {
+      await connection.rollback();
+      return res.status(404).json({ error: "workflow not found" });
+    }
+    const [taskRows] = await connection.execute(
+      "SELECT state, payload FROM workflow_tasks WHERE workflow_id = ? AND task_name = ? FOR UPDATE",
+      [req.params.workflowId, req.params.taskName]
+    );
+    if (!taskRows.length) {
+      await connection.rollback();
+      return res.status(404).json({ error: "task not found" });
+    }
+    if (!["running", "finished", "error"].includes(req.params.state)) {
+      await connection.rollback();
+      return res.status(428).json({ error: "invalid task state" });
+    }
+    const current = taskRows[0].state;
+    if ((req.params.state === "running" && !["assigned", "running"].includes(current)) ||
+        (["finished", "error"].includes(req.params.state) && !["running", req.params.state].includes(current))) {
+      await connection.rollback();
+      return res.status(422).json({ error: "task state prerequisite failed" });
+    }
+
+    const timestamp = nowSeconds();
+    const payload = req.body && Object.prototype.hasOwnProperty.call(req.body, "payload")
+      ? req.body.payload
+      : parsePayload(taskRows[0].payload);
+    await connection.execute(
+      "UPDATE workflow_tasks SET state = ?, update_date = ?, payload = ? WHERE workflow_id = ? AND task_name = ?",
+      [req.params.state, timestamp, JSON.stringify(payload), req.params.workflowId, req.params.taskName]
+    );
+    await connection.execute(
+      "UPDATE workflow_instances SET update_date = ? WHERE id = ?",
+      [timestamp, req.params.workflowId]
+    );
+    await connection.commit();
+
+    if (req.aborted) return;
+    const workflow = await getWorkflow(req.params.workflowId);
+    publishWorkflow(req.params.workflowId, workflow);
+    res.json(workflow);
+  } catch (error) {
+    await connection.rollback().catch(() => {});
+    next(error);
+  } finally {
+    connection.release();
+  }
+});
+
+app.get("/events/workflow/:workflowId", async (req, res, next) => {
+  try {
+    const workflowId = req.params.workflowId;
+    const workflow = await getWorkflow(workflowId);
+    if (!workflow) return res.status(404).json({ error: "workflow not found" });
+    res.status(200);
+    res.setHeader("content-type", "text/event-stream");
+    res.setHeader("cache-control", "no-cache");
+    res.setHeader("connection", "keep-alive");
+    res.flushHeaders();
+    res.write(`event: workflow\ndata: ${JSON.stringify(workflow)}\n\n`);
+
+    const key = String(workflowId);
+    if (!sseClients.has(key)) sseClients.set(key, new Set());
+    sseClients.get(key).add(res);
+    req.on("close", () => {
+      const clients = sseClients.get(key);
+      if (!clients) return;
+      clients.delete(res);
+      if (!clients.size) sseClients.delete(key);
+    });
+  } catch (error) { next(error); }
+});
+
+app.use((error, req, res, next) => {
+  console.error(error);
+  if (res.headersSent) return next(error);
+  res.status(500).json({ error: "internal server error" });
+});
+
+async function start() {
+  let attempt = 0;
+  while (attempt < 30) {
+    try {
+      await initialize();
+      break;
+    } catch (error) {
+      attempt++;
+      await new Promise(resolve => setTimeout(resolve, 1000));
+      if (attempt === 30) throw error;
+    }
+  }
+  app.listen(port, "0.0.0.0", () => {
+    console.log(`Workflow API listening on ${port}`);
+  });
+}
+
+start().catch(error => {
+  console.error(error);
+  process.exit(1);
+});

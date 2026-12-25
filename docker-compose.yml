@@ -1,0 +1,45 @@
+services:
+  api:
+    build:
+      context: .
+      target: ${BUILD_TARGET:-development}
+    env_file: .env
+    environment:
+      NODE_ENV: ${NODE_ENV:-development}
+      MUTEX_URL: http://mutex:3001
+    ports:
+      - "${API_PORT:-3000}:3000"
+    volumes:
+      - .:/app
+      - /app/node_modules
+    depends_on:
+      mariadb:
+        condition: service_healthy
+      mutex:
+        condition: service_started
+    restart: unless-stopped
+
+  mariadb:
+    image: mariadb:11.4
+    env_file: .env
+    ports:
+      - "${DB_PORT:-3306}:3306"
+    volumes:
+      - ./mariadb/config:/etc/mysql/conf.d
+      - ./mariadb/data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+
+  mutex:
+    build:
+      context: .
+      target: ${BUILD_TARGET:-development}
+    env_file: .env
+    command: ["npm", "run", "mutex"]
+    expose:
+      - "3001"
+    restart: unless-stopped
