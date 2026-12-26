@@ -80,7 +80,14 @@ Main tasks:
   - GET /meta
     Returns the API specs as OpenApi / Swagger
   - GET /workflowDefinition/$typeName/$typeVersion
+  - GET /workflowDefinition/html/$typeName/$typeVersion
+    Returns an unauthenticated HTML document with the rendered Mermaid workflow definition.
+    Returns the Mermaid code.
+  - GET /workflowDefinition/html/$typeName/$typeVersion
+    Returns a html document with rendered Mermaid code.
   - GET /workflow/$id
+  - GET /workflow/html/$id
+    Returns an unauthenticated HTML document with the rendered Mermaid definition for the workflow; finished tasks use a check icon and error tasks an alert icon.
   - GET /workflowList/maxDays/$maxDays
     Newest instance first.
   - GET /workflowList/maxEntries/$maxEntries

@@ -2,6 +2,7 @@ require("dotenv").config();
 const express = require("express");
 const { pool, initialize } = require("./db");
 const { parseWorkflowFilter } = require("./workflow-filter");
+const { renderWorkflowHtml } = require("./workflow-html");
 
 const app = express();
 app.disable("x-powered-by");
@@ -14,6 +15,12 @@ const mutexLifetime = Number(process.env.TASK_MUTEX_LIFETIME_SECONDS || 15);
 
 app.use((req, res, next) => {
   if (req.method === "GET" && /^\/events\/workflow\/[^/]+$/.test(req.path)) {
+    return next();
+  }
+  if (req.method === "GET" && /^\/workflowDefinition\/html\/[^/]+\/[^/]+$/.test(req.path)) {
+    return next();
+  }
+  if (req.method === "GET" && /^\/workflow\/html\/[^/]+$/.test(req.path)) {
     return next();
   }
   if (!req.headers.authorization || req.headers.authorization !== `Bearer ${token}`) {
@@ -133,6 +140,26 @@ const openapiSpec = {
       patch: { summary: "Create or update a workflow definition", responses: { "200": { description: "Updated" } } },
       delete: { summary: "Delete a workflow definition", responses: { "204": { description: "Deleted" } } }
     },
+    "/workflowDefinition/html/{typeName}/{typeVersion}": {
+      get: {
+        summary: "Render a workflow definition as Mermaid HTML",
+        security: [],
+        responses: {
+          "200": { description: "Rendered workflow diagram", content: { "text/html": { schema: { type: "string" } } } },
+          "404": { description: "Workflow definition not found" }
+        }
+      }
+    },
+    "/workflow/html/{id}": {
+      get: {
+        summary: "Render a workflow instance's Mermaid definition as HTML",
+        security: [],
+        responses: {
+          "200": { description: "Rendered workflow diagram", content: { "text/html": { schema: { type: "string" } } } },
+          "404": { description: "Workflow or definition not found" }
+        }
+      }
+    },
     "/workflow/{typeName}/{typeVersion}": {
       post: {
         summary: "Create a workflow instance",
@@ -251,6 +278,17 @@ app.get("/workflowDefinition/:typeName/:typeVersion", async (req, res, next) => 
   } catch (error) { next(error); }
 });
 
+app.get("/workflowDefinition/html/:typeName/:typeVersion", async (req, res, next) => {
+  try {
+    const [rows] = await pool.execute(
+      "SELECT definition FROM workflow_templates WHERE type_name = ? AND type_version = ?",
+      [req.params.typeName, Number(req.params.typeVersion)]
+    );
+    if (!rows.length) return res.status(404).json({ error: "workflow definition not found" });
+    res.type("html").send(renderWorkflowHtml(rows[0].definition));
+  } catch (error) { next(error); }
+});
+
 async function saveTemplate(req, res, next) {
   const typeName = req.params.typeName || req.body.typeName;
   const typeVersion = req.params.typeVersion == null ? req.body.typeVersion : req.params.typeVersion;
@@ -333,6 +371,27 @@ app.get("/workflow/:id", async (req, res, next) => {
     const workflow = await getWorkflow(req.params.id);
     if (!workflow) return res.status(404).json({ error: "workflow not found" });
     res.json(workflow);
+  } catch (error) { next(error); }
+});
+
+app.get("/workflow/html/:id", async (req, res, next) => {
+  try {
+    const [rows] = await pool.execute(
+      `SELECT template.definition, task.task_name, task.state AS task_state
+       FROM workflow_instances AS instance
+       INNER JOIN workflow_templates AS template
+         ON template.type_name = instance.type_name
+        AND template.type_version = instance.type_version
+       LEFT JOIN workflow_tasks AS task ON task.workflow_id = instance.id
+       WHERE instance.id = ?`,
+      [req.params.id]
+    );
+    if (!rows.length) return res.status(404).json({ error: "workflow or workflow definition not found" });
+    const workflowState = {};
+    for (const row of rows) {
+      if (row.task_name !== null) workflowState[row.task_name] = { state: row.task_state };
+    }
+    res.type("html").send(renderWorkflowHtml(rows[0].definition, workflowState));
   } catch (error) { next(error); }
 });
 

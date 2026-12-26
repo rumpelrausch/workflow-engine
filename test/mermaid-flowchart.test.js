@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const { parseMermaidFlowchart } = require("../SDK/Nodejs/mermaid-flowchart");
 const { WorkflowWorker } = require("../SDK/Nodejs/workflow-worker");
+const { renderWorkflowHtml } = require("../src/workflow-html");
 const { createWorker } = require("../examples/simpleOrder/nodejs/worker");
 
 test("parses task nodes and dependencies, and excludes END", () => {
@@ -73,6 +74,30 @@ test("rejects missing END nodes, cycles, and task nodes without an END path", ()
   assert.throws(() => parseMermaidFlowchart("flowchart TD\n  task --> next"));
   assert.throws(() => parseMermaidFlowchart("flowchart TD\n  task --> loop\n  loop --> task\n  loop --> END"));
   assert.throws(() => parseMermaidFlowchart("flowchart TD\n  task --> END\n  orphan"));
+});
+
+test("renders Mermaid source safely inside an HTML document", () => {
+  const html = renderWorkflowHtml('flowchart TD\n A["</script><script>alert(1)</script>"] --> END');
+
+  assert.match(html, /mermaid\.run/);
+  assert.match(html, /securityLevel: "strict"/);
+  assert.doesNotMatch(html, /<\/script><script>alert/);
+  assert.match(html, /\\u003c\/script>/);
+});
+
+test("renders status labels for finished and errored tasks", () => {
+  const html = renderWorkflowHtml("flowchart TD\n first --> second\n second --> END", {
+    first: { state: "finished" },
+    second: { state: "error" }
+  });
+
+  assert.match(html, /class first workflowTaskStatusFinished/);
+  assert.match(html, /class second workflowTaskStatusError/);
+  assert.match(html, /state === "finished" \? "check" : "alert"/);
+  assert.match(html, /M6 11l3 3 6-7/);
+  assert.match(html, /M11 1L21 20H1Z/);
+  assert.match(html, /bounds\.x \+ bounds\.width - 22/);
+  assert.match(html, /bounds\.y \+ 2/);
 });
 
 test("worker creates, runs, and finishes an eligible task", async () => {

@@ -67,6 +67,7 @@ async function createWorker(config = {}) {
     const workflow = readWorkflow(workflowStateJson);
     const orderId = workflow.workflowState.createOrder.payload.orderId;
     const pdfPath = `orders/${orderId}.pdf`;
+    throw new Error('failed to create pdf');
     console.log(`Generated example PDF reference ${pdfPath}`);
     return completed({ orderId, pdfPath });
   });

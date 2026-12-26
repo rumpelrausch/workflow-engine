@@ -28,13 +28,15 @@ MariaDB configuration is stored in `mariadb/config`, and database files are stor
 
 ## Authentication
 
-All API requests except the SSE endpoint require:
+All API requests except the SSE endpoint and rendered workflow-definition HTML endpoint require:
 
 ```http
 Authorization: Bearer <BEARER_TOKEN>
 ```
 
 `GET /events/workflow/{workflowId}` is public and does not require a bearer token.
+`GET /workflowDefinition/html/{typeName}/{typeVersion}` is also public and returns an HTML page that renders the stored Mermaid definition.
+`GET /workflow/html/{id}` renders the stored Mermaid definition for that workflow instance, with check icons for finished tasks and alert icons for errored tasks. It returns 404 if the workflow or its matching type/version definition is missing.
 
 ## Templates
 
