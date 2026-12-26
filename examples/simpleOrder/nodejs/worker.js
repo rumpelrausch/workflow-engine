@@ -89,9 +89,20 @@ async function createWorker(config = {}) {
     const workflow = readWorkflow(workflowStateJson);
     const orderId = workflow.workflowState.createOrder.payload.orderId;
     const documentType = workflow.workflowState.determineDocType.conditionResult;
-    const documentPath = documentType === "pdf"
-      ? workflow.workflowState.createOrderPdf.payload.pdfPath
-      : workflow.workflowState.createOrderXml.payload.xmlPath;
+    let documentPath;
+    switch (documentType) {
+      case "pdf":
+        documentPath = workflow.workflowState.createOrderPdf.payload.pdfPath;
+        break;
+      case "xml":
+        documentPath = workflow.workflowState.createOrderXml.payload.xmlPath;
+        break;
+      case "txt":
+        documentPath = workflow.workflowState.createOrderTxt.payload.txtPath;
+        break;
+      default:
+        throw new Error(`Unsupported document type: ${documentType}`);
+    }
     console.log(`Finished ${orderId}; ${documentType.toUpperCase()} reference: ${documentPath}`);
     await setTimeout(2000);
     return completed({ orderId, documentType, documentPath, logged: true });

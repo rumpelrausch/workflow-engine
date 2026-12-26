@@ -51,9 +51,10 @@ test("parses the documented simple-order Mermaid source", () => {
     "determineDocType",
     "createOrderPdf",
     "createOrderXml",
+    "createOrderTxt",
     "logFinished"
   ]);
-  assert.deepEqual(flowchart.predecessors.get("logFinished"), ["createOrderPdf", "createOrderXml"]);
+  assert.deepEqual(flowchart.predecessors.get("logFinished"), ["createOrderPdf", "createOrderXml", "createOrderTxt"]);
 });
 
 test("identifies diamond decisions and preserves outgoing edge labels", () => {
