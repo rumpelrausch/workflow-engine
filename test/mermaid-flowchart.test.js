@@ -161,17 +161,21 @@ flowchart TD
   assert.match(html, /document\.title = title\.replace/);
 });
 
-test("renders workflow ID beneath the Mermaid title on workflow HTML pages", () => {
+test("renders workflow ID and overall state beneath the Mermaid title on workflow HTML pages", () => {
   const html = renderWorkflowHtml(`---
 title: My workflow
 ---
 flowchart TD
-  start --> END`, {}, 42);
+  start --> END`, {}, 42, "running");
 
   assert.match(html, /const workflowId = 42;/);
+  assert.match(html, /const workflowOverallState = "running";/);
   assert.match(html, /id="workflow-title"/);
   assert.match(html, /id="workflow-id"/);
+  assert.match(html, /id="workflow-state"/);
   assert.match(html, /Workflow-Nr\.: \$\{workflowId\}/);
+  assert.match(html, /stateElement\.textContent = workflowOverallState/);
+  assert.match(html, /stateElement\.dataset\.state = workflowOverallState/);
   assert.match(html, /definition\.slice\(frontmatterMatch\[0\]\.length\)/);
 });
 

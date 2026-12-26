@@ -1,4 +1,4 @@
-function renderWorkflowHtml(definition, workflowState = {}, workflowId = null) {
+function renderWorkflowHtml(definition, workflowState = {}, workflowId = null, workflowOverallState = null) {
   if (typeof definition !== "string") {
     throw new TypeError("Workflow definition must be a string");
   }
@@ -23,9 +23,10 @@ function renderWorkflowHtml(definition, workflowState = {}, workflowId = null) {
   ].join("\n");
   const serializedDefinition = serializeForScript(renderedDefinition);
   const serializedWorkflowId = serializeForScript(workflowId);
+  const serializedWorkflowOverallState = serializeForScript(workflowOverallState);
   const workflowHeading = workflowId === null
     ? ""
-    : '<h1 id="workflow-title" hidden></h1><p id="workflow-id" hidden></p>';
+    : '<h1 id="workflow-title" hidden></h1><div id="workflow-meta" hidden><p id="workflow-id"></p><span id="workflow-state"></span></div>';
 
   return `<!doctype html>
 <html lang="en">
@@ -33,11 +34,21 @@ function renderWorkflowHtml(definition, workflowState = {}, workflowId = null) {
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title></title>
+  <style>
+    #workflow-meta { display: flex; align-items: center; gap: 1rem; }
+    #workflow-meta[hidden] { display: none; }
+    #workflow-meta p { margin: 0; }
+    #workflow-state { border-radius: 0.25rem; padding: 0.2rem 0.5rem; font-weight: 600; background: #f1f3f4; color: #3c4043; }
+    #workflow-state[data-state="running"] { background: #e8f0fe; color: #174ea6; }
+    #workflow-state[data-state="finished"] { background: #e6f4ea; color: #137333; }
+    #workflow-state[data-state="error"] { background: #fce8e6; color: #b3261e; }
+  </style>
   <script type="module">
     import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
     mermaid.initialize({ startOnLoad: false, securityLevel: "strict" });
     const definition = ${serializedDefinition};
     const workflowId = ${serializedWorkflowId};
+    const workflowOverallState = ${serializedWorkflowOverallState};
     const frontmatterMatch = definition.match(/^---\\s*\\r?\\n([\\s\\S]*?)\\r?\\n---(?:\\r?\\n|$)/);
     const frontmatter = frontmatterMatch?.[1];
     const title = frontmatter?.match(/^title:\\s*(.*?)\\s*$/m)?.[1] || "";
@@ -48,7 +59,10 @@ function renderWorkflowHtml(definition, workflowState = {}, workflowId = null) {
       titleElement.hidden = !document.title;
       const workflowElement = document.getElementById("workflow-id");
       workflowElement.textContent = \`Workflow-Nr.: \${workflowId}\`;
-      workflowElement.hidden = false;
+      const stateElement = document.getElementById("workflow-state");
+      stateElement.textContent = workflowOverallState;
+      stateElement.dataset.state = workflowOverallState;
+      document.getElementById("workflow-meta").hidden = false;
     }
     const diagram = document.getElementById("diagram");
     diagram.textContent = workflowId !== null && frontmatterMatch

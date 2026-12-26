@@ -36,7 +36,7 @@ Authorization: Bearer <BEARER_TOKEN>
 
 `GET /events/workflow/{workflowId}` is public and does not require a bearer token.
 `GET /workflowDefinition/html/{typeName}/{typeVersion}` is also public and returns an HTML page that renders the stored Mermaid definition.
-`GET /workflow/html/{id}` renders the stored Mermaid definition for that workflow instance, with the workflow ID below the Mermaid title, check icons for finished tasks, and alert icons for errored tasks. It returns 404 if the workflow or its matching type/version definition is missing.
+`GET /workflow/html/{id}` renders the stored Mermaid definition for that workflow instance, with the workflow ID and overall state below the Mermaid title, check icons for finished tasks, and alert icons for errored tasks. It returns 404 if the workflow or its matching type/version definition is missing.
 
 ## Templates
 

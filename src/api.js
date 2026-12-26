@@ -382,7 +382,7 @@ app.get("/workflow/:id", async (req, res, next) => {
 app.get("/workflow/html/:id", async (req, res, next) => {
   try {
     const [rows] = await pool.execute(
-      `SELECT template.definition, task.task_name, task.state AS task_state
+      `SELECT template.definition, instance.state AS workflow_state, task.task_name, task.state AS task_state
        FROM workflow_instances AS instance
        INNER JOIN workflow_templates AS template
          ON template.type_name = instance.type_name
@@ -396,7 +396,12 @@ app.get("/workflow/html/:id", async (req, res, next) => {
     for (const row of rows) {
       if (row.task_name !== null) workflowState[row.task_name] = { state: row.task_state };
     }
-    res.type("html").send(renderWorkflowHtml(rows[0].definition, workflowState, req.params.id));
+    res.type("html").send(renderWorkflowHtml(
+      rows[0].definition,
+      workflowState,
+      req.params.id,
+      rows[0].workflow_state
+    ));
   } catch (error) { next(error); }
 });
 
