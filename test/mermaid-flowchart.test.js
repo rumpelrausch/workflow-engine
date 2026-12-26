@@ -6,6 +6,15 @@ const { WorkflowWorker } = require("../SDK/Nodejs/workflow-worker");
 const { renderWorkflowHtml } = require("../src/workflow-html");
 const { createWorker } = require("../examples/simpleOrder/nodejs/worker");
 
+function withWorkflowDefinition(fetchImpl, definition = "flowchart TD\n  first --> END") {
+  return async (url, options) => {
+    if (new URL(url).pathname.startsWith("/workflowDefinition/")) {
+      return new Response(JSON.stringify({ definition }), { status: 200 });
+    }
+    return fetchImpl(url, options);
+  };
+}
+
 test("parses task nodes and dependencies, and excludes END", () => {
   const flowchart = parseMermaidFlowchart(`
     flowchart TD
@@ -65,17 +74,23 @@ test("identifies diamond decisions and preserves outgoing edge labels", () => {
   assert.equal(flowchart.tasks.find(task => task.id === "start").isDecision, false);
 });
 
-test("simpleOrder example loads its Mermaid file and assigns every task", async () => {
+test("simpleOrder example loads its definition from the API and assigns every task", async () => {
   const worker = await createWorker({
     apiUrl: "http://workflow.test",
     token: "test-token",
     typeName: "simpleOrder",
-    typeVersion: 1,
-    definitionSource: "file"
+    typeVersion: 2,
+    fetchImpl: async (url, options) => {
+      assert.equal(new URL(url).pathname, "/workflowDefinition/simpleOrder/2");
+      assert.equal(options.headers.Authorization, "Bearer test-token");
+      return new Response(JSON.stringify({
+        definition: fs.readFileSync("examples/simpleOrder/simpleOrder.mmd", "utf8")
+      }), { status: 200 });
+    }
   });
 
   assert.equal(worker.typeName, "simpleOrder");
-  assert.equal(worker.typeVersion, 1);
+  assert.equal(worker.typeVersion, 2);
   assert.equal(worker.isComplete(), true);
 });
 
@@ -83,7 +98,8 @@ test("simpleOrder example awaits initializeFromApi before assigning methods", as
   const worker = await createWorker({
     apiUrl: "http://workflow.test",
     token: "test-token",
-    definitionSource: "api",
+    typeName: "simpleOrder",
+    typeVersion: 2,
     fetchImpl: async () => new Response(JSON.stringify({
       definition: fs.readFileSync("examples/simpleOrder/simpleOrder.mmd", "utf8")
     }), { status: 200 })
@@ -210,9 +226,9 @@ test("worker creates, runs, and finishes an eligible task", async () => {
   const worker = new WorkflowWorker({
     apiUrl: "http://workflow.test",
     token: "test-token",
-    fetchImpl
+    fetchImpl: withWorkflowDefinition(fetchImpl)
   });
-  worker.initializeWithMermaid("sample", 1, "flowchart TD\n  first --> END");
+  await worker.initializeFromApi("sample", 1);
   worker.assignMethod("first", workflowJson => {
     const state = JSON.parse(workflowJson);
     assert.equal(state.state, "running");
@@ -252,7 +268,7 @@ test("worker re-runs graph-ready tasks marked for retry without creating duplica
   const worker = new WorkflowWorker({
     apiUrl: "http://workflow.test",
     token: "test-token",
-    fetchImpl: async (url, options) => {
+    fetchImpl: withWorkflowDefinition(async (url, options) => {
       const path = new URL(url).pathname;
       calls.push({ path, method: options.method });
       if (path.startsWith("/workflowList/")) {
@@ -272,9 +288,9 @@ test("worker re-runs graph-ready tasks marked for retry without creating duplica
         return new Response(null, { status: 204 });
       }
       throw new Error(`Unexpected request ${options.method} ${path}`);
-    }
+    })
   });
-  worker.initializeWithMermaid("sample", 1, "flowchart TD\n  first --> END");
+  await worker.initializeFromApi("sample", 1);
   worker.assignMethod("first", workflowJson => {
     const state = JSON.parse(workflowJson);
     assert.equal(state.workflowState.first.state, "running");
@@ -291,6 +307,13 @@ test("worker re-runs graph-ready tasks marked for retry without creating duplica
 });
 
 test("decision conditionResult selects its branch and skips unselected tasks", async () => {
+  const definition = `
+    flowchart TD
+    choose{Choose result} -->|approved| approve
+    choose -->|rejected| reject
+    approve --> END
+    reject --> END
+  `;
   const workflow = {
     id: 7,
     typeName: "sample",
@@ -345,15 +368,9 @@ test("decision conditionResult selects its branch and skips unselected tasks", a
   worker = new WorkflowWorker({
     apiUrl: "http://workflow.test",
     token: "test-token",
-    fetchImpl
+    fetchImpl: withWorkflowDefinition(fetchImpl, definition)
   });
-  worker.initializeWithMermaid("sample", 1, `
-    flowchart TD
-    choose{Choose result} -->|approved| approve
-    choose -->|rejected| reject
-    approve --> END
-    reject --> END
-  `);
+  await worker.initializeFromApi("sample", 1);
   worker.assignMethod("choose", () => {
     invocations.push("choose");
     return JSON.stringify({ state: "finished", conditionResult: "approved" });
@@ -385,7 +402,7 @@ test("decision task results require a string conditionResult", async () => {
     workflowState: {}
   };
   let worker;
-  const fetchImpl = async (url, options) => {
+  const fetchImpl = withWorkflowDefinition(async (url, options) => {
     const path = new URL(url).pathname;
     if (path.startsWith("/workflowList/")) {
       return new Response(JSON.stringify(workflow.state === "error" ? [] : [workflow]), { status: 200 });
@@ -412,9 +429,9 @@ test("decision task results require a string conditionResult", async () => {
     workflow.workflowState.choose.state = "error";
     workflow.workflowState.choose.payload = JSON.parse(options.body).payload;
     return new Response(JSON.stringify(workflow), { status: 200 });
-  };
+  }, "flowchart TD\n  choose{Choose} --> END");
   worker = new WorkflowWorker({ apiUrl: "http://workflow.test", token: "test-token", fetchImpl });
-  worker.initializeWithMermaid("sample", 1, "flowchart TD\n  choose{Choose} --> END");
+  await worker.initializeFromApi("sample", 1);
   worker.assignMethod("choose", () => JSON.stringify({ state: "finished" }));
 
   await worker.run();
@@ -441,6 +458,7 @@ test("initializes a worker from the workflow-definition API", async () => {
 
   await worker.initializeFromApi("sample", 1);
   assert.equal(requestedUrl.pathname, "/workflowDefinition/sample/1");
+  assert.equal("initializeWithMermaid" in worker, false);
   assert.equal(worker.isComplete(), false);
   worker.assignMethod("first", () => JSON.stringify({ state: "finished" }));
   assert.equal(worker.isComplete(), true);
@@ -458,7 +476,7 @@ test("task method exceptions are persisted as task and workflow errors", async (
   const worker = new WorkflowWorker({
     apiUrl: "http://workflow.test",
     token: "test-token",
-    fetchImpl: async (url, options) => {
+    fetchImpl: withWorkflowDefinition(async (url, options) => {
       const path = new URL(url).pathname;
       requests.push({ path, options });
       if (path.startsWith("/workflowList/")) {
@@ -486,9 +504,9 @@ test("task method exceptions are persisted as task and workflow errors", async (
         return new Response(null, { status: 204 });
       }
       throw new Error(`Unexpected request ${options.method} ${path}`);
-    }
+    })
   });
-  worker.initializeWithMermaid("sample", 1, "flowchart TD\n  first --> END");
+  await worker.initializeFromApi("sample", 1);
   worker.assignMethod("first", () => {
     throw new Error("task failed");
   });

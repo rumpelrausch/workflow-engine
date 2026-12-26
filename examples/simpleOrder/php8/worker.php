@@ -31,15 +31,7 @@ if ($token === false || $token === '') {
 }
 
 $worker = new WorkflowWorker($apiUrl, $token, $pollIntervalMs, $maxEntries);
-$definitionSource = getenv('WORKFLOW_DEFINITION_SOURCE') ?: 'file';
-if ($definitionSource === 'api') {
-    $worker->initializeFromApi($typeName, $typeVersion);
-} elseif ($definitionSource === 'file') {
-    $definitionPath = dirname(__DIR__) . '/simpleOrder.mmd';
-    $worker->initializeWithMermaid($typeName, $typeVersion, file_get_contents($definitionPath));
-} else {
-    throw new InvalidArgumentException('WORKFLOW_DEFINITION_SOURCE must be "file" or "api"');
-}
+$worker->initializeFromApi($typeName, $typeVersion);
 
 $worker->setOneShot(true);
 $worker->assignMethod('loadData', static function (string $workflowStateJson): string {

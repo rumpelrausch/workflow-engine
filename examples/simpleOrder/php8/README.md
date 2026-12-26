@@ -1,6 +1,6 @@
 # simpleOrder PHP 8 worker
 
-This containerized PHP 8 worker mirrors the Node.js example: it processes existing `simpleOrder` workflows, uses `../simpleOrder.mmd` by default (or loads the definition from the API), and implements the PDF/XML decision branch. Each PHP worker run exits after one task result; the container starts another run after a short delay so it can process the next available task.
+This containerized PHP 8 worker mirrors the Node.js example: it loads the registered Mermaid definition through the API, processes existing `simpleOrder` workflows, and implements the PDF/XML decision branch. Register the definition from `../simpleOrder.mmd` with the API before starting the worker. Each PHP worker run exits after one task result; the container starts another run after a short delay so it can process the next available task.
 
 Copy the example environment file and make its bearer token match `BEARER_TOKEN` in the repository root `.env`:
 
@@ -17,7 +17,7 @@ docker compose \
   up --build
 ```
 
-The default `WORKFLOW_DEFINITION_SOURCE=file` loads the shared Mermaid file into the worker. Set it to `api` to load the registered workflow definition instead. The worker polls only the configured type and version; it does not create workflow instances.
+The worker polls only the configured type and version; it does not create workflow instances.
 
 Create a `simpleOrder` version `2` workflow instance using the repository API port and bearer token:
 

@@ -6,7 +6,7 @@ The SDKs are in `Nodejs/` and `PHP8/`. Each worker is configured for one workflo
 
 Definitions use a directed Mermaid flowchart with one node or edge per line. A node ID is its task ID; `END` is required, must be a sink, and is not a task. Every task node must have a path to `END`, and cycles are rejected. Diamond decision nodes select labeled branches using their `conditionResult`; a node with multiple active predecessors waits until they have all finished.
 
-Node labels are only for display; the SDK starts tasks with an empty payload. The simple-order workflow uses [`examples/simpleOrder/simpleOrder.mmd`](../examples/simpleOrder/simpleOrder.mmd) as its definition:
+Node labels are only for display; the SDK starts tasks with an empty payload. The simple-order definition is maintained in [`examples/simpleOrder/simpleOrder.mmd`](../examples/simpleOrder/simpleOrder.mmd) and registered with the workflow-definition API:
 
 ```mermaid
 ---
@@ -17,8 +17,10 @@ graph TD
     createOrder --> determineDocType{determineDocType}
     determineDocType -->|pdf| createOrderPdf
     determineDocType -->|xml| createOrderXml
+    determineDocType -->|txt| createOrderTxt
     createOrderPdf --> logFinished
     createOrderXml --> logFinished
+    createOrderTxt --> logFinished
     logFinished --> END([END])
 ```
 
@@ -30,7 +32,6 @@ The current parser supports `flowchart`/`graph` directions, common node shapes, 
 | --- | --- | --- | --- |
 | Construct | `new WorkflowWorker(options)` | `new WorkflowWorker(apiUrl, token, pollIntervalMs = 1000, maxEntries = 100, onError = null)` | Configure API access, poll interval, workflow-list limit, and optional error callback. Node.js options are `apiUrl`, `token`, `pollIntervalMs`, `maxEntries`, `fetchImpl`, and `onError`. |
 | `initializeFromApi(typeName, typeVersion)` | async; must be awaited | direct | Load and validate the type's Mermaid definition from the API. |
-| `initializeWithMermaid(typeName, typeVersion, mermaidText)` | direct | direct | Validate and initialize from Mermaid text. |
 | `assignMethod(taskId, functionOrCallable)` | direct | direct | Assign an implementation to a non-`END` task node. |
 | `isComplete()` | direct | direct | Return whether every task node has an assigned implementation. |
 | `setOneShot(enabled)` | direct | direct | When `true`, return from `run()` after one task result is persisted. |
@@ -95,7 +96,7 @@ if (!worker.isComplete()) throw new Error("Worker has missing task assignments")
 await worker.run();
 ```
 
-Use `initializeWithMermaid(typeName, typeVersion, text)` for an embedded definition. See [Task callback signature](#task-callback-signature) for callback input, return fields, and decision behavior. Call `setOneShot(true)` to return from `run()` after one task result has been persisted. `run({ signal })` can also be stopped with an `AbortSignal` or by calling `stop()`.
+Workers load and validate their Mermaid definition from the workflow-definition API. See [Task callback signature](#task-callback-signature) for callback input, return fields, and decision behavior. Call `setOneShot(true)` to return from `run()` after one task result has been persisted. `run({ signal })` can also be stopped with an `AbortSignal` or by calling `stop()`.
 
 ## PHP 8
 
@@ -127,7 +128,7 @@ if (!$worker->isComplete()) {
 $worker->run();
 ```
 
-Use `initializeWithMermaid(typeName, typeVersion, text)` for a local definition. See [Task callback signature](#task-callback-signature) for callback input, return fields, and decision behavior. Call `setOneShot(true)` to return after one task is processed, or `stop()` to end the polling loop.
+Workers load and validate their Mermaid definition from the workflow-definition API. See [Task callback signature](#task-callback-signature) for callback input, return fields, and decision behavior. Call `setOneShot(true)` to return after one task is processed, or `stop()` to end the polling loop.
 
 ## Duty cycle
 

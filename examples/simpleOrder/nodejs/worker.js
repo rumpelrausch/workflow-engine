@@ -1,12 +1,9 @@
 "use strict";
 
-const fs = require("node:fs");
 const path = require("node:path");
 require("dotenv").config({ path: path.join(__dirname, ".env") });
 
 const { WorkflowWorker } = require("../../../SDK/Nodejs/workflow-worker");
-
-const definitionPath = path.join(__dirname, "../simpleOrder.mmd");
 
 function readWorkflow(workflowStateJson) {
   return JSON.parse(workflowStateJson);
@@ -27,15 +24,7 @@ async function createWorker(config = {}) {
     fetchImpl: config.fetchImpl
   });
 
-  const definitionSource = config.definitionSource || process.env.WORKFLOW_DEFINITION_SOURCE || "file";
-  if (definitionSource === "api") {
-    await worker.initializeFromApi(typeName, typeVersion);
-  } else if (definitionSource === "file") {
-    const definition = fs.readFileSync(definitionPath, "utf8");
-    worker.initializeWithMermaid(typeName, typeVersion, definition);
-  } else {
-    throw new Error('WORKFLOW_DEFINITION_SOURCE must be "file" or "api"');
-  }
+  await worker.initializeFromApi(typeName, typeVersion);
   worker.setOneShot(true);
   worker.assignMethod("loadData", async workflowStateJson => {
     console.log("loadData", workflowStateJson);
@@ -78,6 +67,14 @@ async function createWorker(config = {}) {
     const xmlPath = `orders/${orderId}.xml`;
     console.log(`Generated example XML reference ${xmlPath}`);
     return completed({ orderId, xmlPath });
+  });
+  worker.assignMethod("createOrderTxt", async workflowStateJson => {
+    console.log("createOrderTxt", workflowStateJson);
+    const workflow = readWorkflow(workflowStateJson);
+    const orderId = workflow.workflowState.createOrder.payload.orderId;
+    const txtPath = `orders/${orderId}.txt`;
+    console.log(`Generated example TXT reference ${txtPath}`);
+    return completed({ orderId, txtPath });
   });
   worker.assignMethod("logFinished", async workflowStateJson => {
     console.log("logFinished", workflowStateJson);

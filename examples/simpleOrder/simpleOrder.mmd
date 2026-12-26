@@ -6,6 +6,8 @@ graph TD
     createOrder --> determineDocType{determineDocType}
     determineDocType -->|pdf| createOrderPdf
     determineDocType -->|xml| createOrderXml
+    determineDocType -->|txt| createOrderTxt
     createOrderPdf --> logFinished
     createOrderXml --> logFinished
+    createOrderTxt --> logFinished
     logFinished --> END([END])

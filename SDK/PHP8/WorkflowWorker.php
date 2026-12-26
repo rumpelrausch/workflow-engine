@@ -54,13 +54,7 @@ final class WorkflowWorker
         if (!is_object($definition) || !isset($definition->definition) || !is_string($definition->definition)) {
             throw new RuntimeException('Workflow definition API response has no Mermaid definition string');
         }
-        return $this->initializeWithMermaid($typeName, $typeVersion, $definition->definition);
-    }
-
-    public function initializeWithMermaid(string $typeName, int $typeVersion, string $mermaidText): self
-    {
-        $this->validateType($typeName, $typeVersion);
-        $this->flowchart = $this->parseMermaid($mermaidText);
+        $this->flowchart = $this->parseMermaid($definition->definition);
         $this->typeName = $typeName;
         $this->typeVersion = $typeVersion;
         $this->methods = [];

@@ -22,9 +22,8 @@ Main tasks:
 ### Workers
 - Workers use the SDK to implement a workflow.
 - Each worker implements exactly one typName / typeVersion.
-- A worker initializes with a Mermaid flowchart text.
-- The Mermaid flowchart text may be loaded from the API, endpoint "GET /workflowDefinition/$typeName/$typeVersion".
-- The flowchart text is checked for errors during initialization.
+- A worker initializes from the API endpoint "GET /workflowDefinition/$typeName/$typeVersion".
+- The returned Mermaid flowchart text is checked for errors during initialization.
 - Each flowchart node must be assigned to an implementation function/method.
   - The SDK provides an assignment method.
 - The SDK handles all workflow logics.
@@ -35,8 +34,6 @@ Main tasks:
 - The SDKs publish these initialization methods:
   - initializeFromApi(typeName, typeVersion)
     Loads Mermaid text from API via "GET /workflowDefinition/$typeName/$typeVersion"
-  - initializeWithMermaid(typeName, typeVersion, mermaidText)
-    Initializes with Mermaid text stored inside worker.
   - After initialization the worker is not fully configured; It needs task method assignments.
 - Methods to be called after initialization:
   - assignMethod(taskId, function/callable)

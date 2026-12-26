@@ -53,12 +53,7 @@ class WorkflowWorker {
     if (!definition || typeof definition.definition !== "string") {
       throw new Error("Workflow definition API response has no Mermaid definition string");
     }
-    return this.initializeWithMermaid(typeName, typeVersion, definition.definition);
-  }
-
-  initializeWithMermaid(typeName, typeVersion, mermaidText) {
-    this.#validateWorkflowType(typeName, typeVersion);
-    const flowchart = parseMermaidFlowchart(mermaidText);
+    const flowchart = parseMermaidFlowchart(definition.definition);
     this.typeName = typeName;
     this.typeVersion = typeVersion;
     this.flowchart = flowchart;
