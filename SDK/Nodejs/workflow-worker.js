@@ -196,13 +196,24 @@ class WorkflowWorker {
       }
       if (!Object.prototype.hasOwnProperty.call(result, "payload")) result.payload = {};
       JSON.stringify(result.payload);
+      for (const name of ["filterValue1", "filterValue2", "filterValue3", "filterValue4"]) {
+        if (Object.prototype.hasOwnProperty.call(result, name) &&
+            result[name] !== null &&
+            (typeof result[name] !== "string" || result[name].length > 255)) {
+          throw new Error(`${name} must be a string of at most 255 characters or null`);
+        }
+      }
     } catch (error) {
       result = { state: "error", payload: { errorMessage: String(error?.message || error) } };
     }
 
+    const taskResultBody = { payload: result.payload };
+    for (const name of ["filterValue1", "filterValue2", "filterValue3", "filterValue4"]) {
+      if (Object.prototype.hasOwnProperty.call(result, name)) taskResultBody[name] = result[name];
+    }
     const taskResultWorkflow = await this.request(
       `/workflow/tasks/${encodeURIComponent(workflowId)}/${encodeURIComponent(task.id)}/${result.state}`,
-      { method: "PATCH", body: { payload: result.payload } }
+      { method: "PATCH", body: taskResultBody }
     );
     this.processedTasks++;
     if (result.state === "error") {

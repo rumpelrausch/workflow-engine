@@ -103,7 +103,9 @@ Content-Type: application/json
 {"payload":{"workerResult":"complete"}}
 ```
 
-Only `running`, `finished`, and `error` are accepted. `running` is allowed from `assigned` or `running`. `finished` is allowed from `running` or `finished`; `error` is allowed from `running` or `error`. Invalid prerequisites return 422. An invalid state returns 428, while unknown workflows or tasks return 404.
+The body may also include any of `filterValue1` through `filterValue4` (string or `null`). Those workflow filter values are updated atomically with the task state and payload.
+
+Only `running`, `finished`, and `error` are accepted. `running` is allowed from `assigned` or `running`. `finished` is allowed from `running` or `finished`; `error` is allowed from `running` or `error`. Invalid prerequisites or filter values return 422. An invalid state returns 428, while unknown workflows or tasks return 404.
 
 If a create-task request disconnects before the database transaction is committed, the request is aborted and no task data is retained.
 

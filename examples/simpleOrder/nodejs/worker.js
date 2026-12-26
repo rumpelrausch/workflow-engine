@@ -12,8 +12,8 @@ function readWorkflow(workflowStateJson) {
   return JSON.parse(workflowStateJson);
 }
 
-function completed(payload) {
-  return JSON.stringify({ state: "finished", payload });
+function completed(payload = {}, additionalParams = {}) {
+  return JSON.stringify({ state: "finished", payload, ...additionalParams });
 }
 
 function createWorker(config = {}) {
@@ -45,7 +45,7 @@ function createWorker(config = {}) {
     const input = workflow.workflowState.loadData.payload.order;
     const orderId = `SO-${workflow.id}`;
     console.log(`Created order ${orderId} for ${input.customer}`);
-    return completed({ orderId, order: input });
+    return completed({ orderId, order: input }, {filterValue2: orderId});
   });
   worker.assignMethod("logInit", async workflowStateJson => {
     console.log("logInit", workflowStateJson);

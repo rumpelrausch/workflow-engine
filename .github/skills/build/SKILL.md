@@ -114,10 +114,14 @@ Main tasks:
     Body:
     ```json
       {
-        "payload": {} // may be empty or contain arbitrary data
+        "payload": {}, // may be empty or contain arbitrary data
+        "filterValue1": <string|null>, // optional; update workflow filter values
+        "filterValue2": <string|null>,
+        "filterValue3": <string|null>,
+        "filterValue4": <string|null>
       }
     ```
-    Sets the state string of a task.
+    Sets the state string of a task and atomically updates any supplied workflow filter values.
     Fails with 404 if workflow or task don't exist.
     Fails with 428 if state is not "running", "finished" or "error".
     Fails with 422 if one of the prerequisites fail:

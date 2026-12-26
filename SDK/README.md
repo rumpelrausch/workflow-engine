@@ -48,7 +48,7 @@ if (!worker.isComplete()) throw new Error("Worker has missing task assignments")
 await worker.run();
 ```
 
-Use `initializeWithMermaid(typeName, typeVersion, text)` for an embedded definition. A task method receives the complete workflow JSON string and must return a JSON string containing `state` (`finished` or `error`) and optional `payload`. Thrown errors are recorded as task errors with an `errorMessage`. Call `setOneShot(true)` to return from `run()` after one task result has been persisted. `run({ signal })` can also be stopped with an `AbortSignal` or by calling `stop()`.
+Use `initializeWithMermaid(typeName, typeVersion, text)` for an embedded definition. A task method receives the complete workflow JSON string and must return a JSON string containing `state` (`finished` or `error`) and optional `payload`. It may also return any of `filterValue1` through `filterValue4`; the SDK persists them atomically with the task result. Thrown errors are recorded as task errors with an `errorMessage`. Call `setOneShot(true)` to return from `run()` after one task result has been persisted. `run({ signal })` can also be stopped with an `AbortSignal` or by calling `stop()`.
 
 ## PHP 8
 
@@ -80,7 +80,7 @@ if (!$worker->isComplete()) {
 $worker->run();
 ```
 
-Use `initializeWithMermaid(typeName, typeVersion, text)` for a local definition. Call `setOneShot(true)` to return after one task is processed, or `stop()` to end the polling loop.
+Use `initializeWithMermaid(typeName, typeVersion, text)` for a local definition. Task callables may return `filterValue1` through `filterValue4` in their JSON result; the SDK saves those values atomically with the task result. Call `setOneShot(true)` to return after one task is processed, or `stop()` to end the polling loop.
 
 ## Duty cycle
 

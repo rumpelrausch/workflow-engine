@@ -74,7 +74,7 @@ test("worker creates, runs, and finishes an eligible task", async () => {
   const fetchImpl = async (url, options) => {
     const requestUrl = new URL(url);
     const path = requestUrl.pathname;
-    calls.push({ path, method: options.method, authorization: options.headers.Authorization });
+    calls.push({ path, method: options.method, authorization: options.headers.Authorization, body: options.body });
 
     if (path.startsWith("/workflowList/")) {
       assert.equal(
@@ -96,7 +96,11 @@ test("worker creates, runs, and finishes an eligible task", async () => {
       return new Response(null, { status: 204 });
     }
     if (path === "/workflow/tasks/7/first/finished" && options.method === "PATCH") {
+      const result = JSON.parse(options.body);
       workflow.workflowState.first.state = "finished";
+      workflow.workflowState.first.payload = result.payload;
+      workflow.filterValue1 = result.filterValue1;
+      workflow.filterValue4 = result.filterValue4;
       return new Response(JSON.stringify(workflow), { status: 200 });
     }
     if (path === "/workflow/state/7/finished") {
@@ -117,7 +121,12 @@ test("worker creates, runs, and finishes an eligible task", async () => {
     assert.equal(state.state, "running");
     assert.equal(state.workflowState.first.state, "running");
     assert.deepEqual(state.workflowState.first.payload, {});
-    return JSON.stringify({ state: "finished", payload: { result: "ok" } });
+    return JSON.stringify({
+      state: "finished",
+      payload: { result: "ok" },
+      filterValue1: "buyer-7",
+      filterValue4: null
+    });
   });
 
   assert.equal(worker.isComplete(), true);
@@ -125,6 +134,8 @@ test("worker creates, runs, and finishes an eligible task", async () => {
   await worker.run();
   assert.equal(workflow.state, "finished");
   assert.equal(workflow.workflowState.first.state, "finished");
+  assert.equal(workflow.filterValue1, "buyer-7");
+  assert.equal(workflow.filterValue4, null);
   assert.equal(worker.processedTasks, 1);
   assert.equal(calls.filter(call => call.path.startsWith("/workflowList/")).length, 1);
   assert.ok(calls.every(call => call.authorization === "Bearer test-token"));

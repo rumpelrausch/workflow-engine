@@ -467,6 +467,13 @@ final class WorkflowWorker
             }
             $payload = property_exists($result, 'payload') ? $result->payload : (object)[];
             json_encode($payload, JSON_THROW_ON_ERROR);
+            foreach (['filterValue1', 'filterValue2', 'filterValue3', 'filterValue4'] as $name) {
+                if (property_exists($result, $name) &&
+                    $result->{$name} !== null &&
+                    (!is_string($result->{$name}) || strlen($result->{$name}) > 255)) {
+                    throw new UnexpectedValueException("$name must be a string of at most 255 characters or null");
+                }
+            }
         } catch (Throwable $error) {
             $result = (object)[
                 'state' => 'error',
@@ -474,10 +481,16 @@ final class WorkflowWorker
             ];
         }
 
+        $taskResultBody = ['payload' => $result->payload];
+        foreach (['filterValue1', 'filterValue2', 'filterValue3', 'filterValue4'] as $name) {
+            if (property_exists($result, $name)) {
+                $taskResultBody[$name] = $result->{$name};
+            }
+        }
         $updated = $this->request(
             '/workflow/tasks/' . rawurlencode($workflowId) . '/' . rawurlencode($task['id']) . '/' . $result->state,
             'PATCH',
-            ['payload' => $result->payload]
+            $taskResultBody
         );
         $this->processedTasks++;
         if ($result->state === 'error') {

@@ -59,7 +59,7 @@ Main tasks:
 5. Change the task state to "running" via "PATCH /workflow/tasks/$workflowId/$taskName/$state".
 6. Perform task method/function.
   - Function returns JSON which is handled by SDK:
-    "state" and "payload" are stored via "PATCH /workflow/tasks/$workflowId/$taskName/$state"
+    "state", "payload" and "filterValue1" to "filterValue4" are stored via "PATCH /workflow/tasks/$workflowId/$taskName/$state"
     - Exceptions are caught by SDK.
       - Sets "state" to "error" and "payload" to `{"errorMessage": <string>}`
 7. Go to 1.
@@ -76,6 +76,10 @@ Returned JSON:
 ```jsonc
 {
   "state": <string>, // "finished", "error"
-  "payload": {} // arbitrary payload JSON
+  "payload": {}, // arbitrary payload JSON
+  "filterValue1": <string|null>, // optional workflow filter values
+  "filterValue2": <string|null>,
+  "filterValue3": <string|null>,
+  "filterValue4": <string|null>
 }
 ```

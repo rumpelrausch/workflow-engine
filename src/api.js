@@ -205,7 +205,26 @@ const openapiSpec = {
       post: { summary: "Add a task", responses: { "201": { description: "Workflow" }, "409": { description: "Mutex or task conflict" } } }
     },
     "/workflow/tasks/{workflowId}/{taskName}/{state}": {
-      patch: { summary: "Update a task", responses: { "200": { description: "Workflow" }, "422": { description: "Prerequisite failed" }, "428": { description: "Invalid state" } } }
+      patch: {
+        summary: "Update a task",
+        requestBody: {
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                properties: {
+                  payload: {},
+                  filterValue1: { type: "string", nullable: true, maxLength: 255 },
+                  filterValue2: { type: "string", nullable: true, maxLength: 255 },
+                  filterValue3: { type: "string", nullable: true, maxLength: 255 },
+                  filterValue4: { type: "string", nullable: true, maxLength: 255 }
+                }
+              }
+            }
+          }
+        },
+        responses: { "200": { description: "Workflow" }, "422": { description: "Prerequisite failed or invalid filter values" }, "428": { description: "Invalid state" } }
+      }
     },
     "/events/workflow/{workflowId}": {
       get: { summary: "Watch workflow task changes", security: [], responses: { "200": { description: "Server-sent events" } } }
@@ -489,17 +508,34 @@ app.patch("/workflow/tasks/:workflowId/:taskName/:state", async (req, res, next)
       return res.status(422).json({ error: "task state prerequisite failed" });
     }
 
+    const body = req.body || {};
+    const filterFields = [1, 2, 3, 4]
+      .filter(index => Object.prototype.hasOwnProperty.call(body, `filterValue${index}`))
+      .map(index => ({
+        column: `filter_value${index}`,
+        value: body[`filterValue${index}`]
+      }));
+    if (filterFields.some(({ value }) =>
+      value !== null && (typeof value !== "string" || value.length > 255))) {
+      await connection.rollback();
+      return res.status(422).json({ error: "filterValue1 through filterValue4 must be strings of at most 255 characters or null" });
+    }
+
     const timestamp = nowSeconds();
-    const payload = req.body && Object.prototype.hasOwnProperty.call(req.body, "payload")
-      ? req.body.payload
+    const payload = Object.prototype.hasOwnProperty.call(body, "payload")
+      ? body.payload
       : parsePayload(taskRows[0].payload);
     await connection.execute(
       "UPDATE workflow_tasks SET state = ?, update_date = ?, payload = ? WHERE workflow_id = ? AND task_name = ?",
       [req.params.state, timestamp, JSON.stringify(payload), req.params.workflowId, req.params.taskName]
     );
+    const instanceAssignments = filterFields.map(({ column }) => `${column} = ?`);
+    const instanceValues = filterFields.map(({ value }) => value);
+    instanceAssignments.push("update_date = ?");
+    instanceValues.push(timestamp, req.params.workflowId);
     await connection.execute(
-      "UPDATE workflow_instances SET update_date = ? WHERE id = ?",
-      [timestamp, req.params.workflowId]
+      `UPDATE workflow_instances SET ${instanceAssignments.join(", ")} WHERE id = ?`,
+      instanceValues
     );
     await connection.commit();
 
