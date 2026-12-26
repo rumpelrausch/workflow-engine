@@ -26,11 +26,14 @@ function renderWorkflowHtml(definition, workflowState = {}) {
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Workflow definition</title>
+  <title></title>
   <script type="module">
     import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
     mermaid.initialize({ startOnLoad: false, securityLevel: "strict" });
     const definition = ${serializedDefinition};
+    const frontmatter = definition.match(/^---\\s*\\r?\\n([\\s\\S]*?)\\r?\\n---(?:\\r?\\n|$)/);
+    const title = frontmatter?.[1].match(/^title:\\s*(.*?)\\s*$/m)?.[1] || "";
+    document.title = title.replace(/^(['"])(.*)\\1$/, "$2");
     const diagram = document.getElementById("diagram");
     diagram.textContent = definition;
     try {
@@ -89,7 +92,6 @@ function renderWorkflowHtml(definition, workflowState = {}) {
 </head>
 <body>
   <main>
-    <h1>Workflow definition</h1>
     <p id="render-error" role="alert"></p>
     <pre id="diagram" class="mermaid"></pre>
   </main>

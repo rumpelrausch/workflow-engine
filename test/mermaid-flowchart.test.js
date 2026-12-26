@@ -100,6 +100,18 @@ test("renders status labels for finished and errored tasks", () => {
   assert.match(html, /bounds\.y \+ 2/);
 });
 
+test("uses only the title declared in Mermaid frontmatter", () => {
+  const html = renderWorkflowHtml(`---
+title: My simple workflow
+---
+flowchart TD
+  start --> END`);
+
+  assert.doesNotMatch(html, /<h1>/);
+  assert.doesNotMatch(html, /<title>Workflow definition<\/title>/);
+  assert.match(html, /document\.title = title\.replace/);
+});
+
 test("worker creates, runs, and finishes an eligible task", async () => {
   const workflow = {
     id: 7,

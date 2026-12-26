@@ -9,13 +9,16 @@ Definitions use a directed Mermaid flowchart with one node or edge per line. A n
 Node labels are only for display; the SDK starts tasks with an empty payload. The simple-order workflow uses [`examples/simpleOrder/simpleOrder.mmd`](../examples/simpleOrder/simpleOrder.mmd) as its definition:
 
 ```mermaid
+---
+title: Auftrag anlegen (Beispiel)
+---
 graph TD
-    loadData --> createOrder
+	loadData --> createOrder
     loadData --> logInit
     createOrder --> createOrderPdf
     logInit --> logFinished
     createOrderPdf --> logFinished
-    logFinished --> END
+    logFinished --> END([END])
 ```
 
 The current parser supports `flowchart`/`graph` directions, common node shapes, and `-->`, `---`, `==>`, and `-.->` edges (optionally labeled with `|text|`). Put each edge on its own line.
