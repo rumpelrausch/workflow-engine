@@ -2,6 +2,7 @@
 title: Auftrag anlegen (Beispiel 2)
 ---
 graph TD
+    logStart --> logFinished
     loadData --> createOrder
     createOrder --> determineDocType{determineDocType}
     determineDocType -->|pdf| createOrderPdf

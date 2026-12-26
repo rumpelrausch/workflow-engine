@@ -13,6 +13,7 @@ Node labels are only for display; the SDK starts tasks with an empty payload. Th
 title: Auftrag anlegen (Beispiel 2)
 ---
 graph TD
+    logStart --> logFinished
     loadData --> createOrder
     createOrder --> determineDocType{determineDocType}
     determineDocType -->|pdf| createOrderPdf

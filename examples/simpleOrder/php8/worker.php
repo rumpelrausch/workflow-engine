@@ -48,6 +48,12 @@ $worker->assignMethod('loadData', static function (string $workflowStateJson): s
     delayForTask();
     return completed(['order' => $order]);
 });
+$worker->assignMethod('logStart', static function (string $workflowStateJson): string {
+    $workflow = readWorkflow($workflowStateJson);
+    echo "Started logging for workflow {$workflow['id']}\n";
+    delayForTask();
+    return completed();
+});
 $worker->assignMethod('createOrder', static function (string $workflowStateJson): string {
     $workflow = readWorkflow($workflowStateJson);
     $input = $workflow['workflowState']['loadData']['payload']['order'];

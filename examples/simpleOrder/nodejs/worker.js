@@ -41,6 +41,13 @@ async function createWorker(config = {}) {
     await setTimeout(2000);
     return completed({ order });
   });
+  worker.assignMethod("logStart", async (/** @type {any} */ workflowStateJson) => {
+    console.log("logStart", workflowStateJson);
+    const workflow = readWorkflow(workflowStateJson);
+    console.log(`Started logging for workflow ${workflow.id}`);
+    await setTimeout(2000);
+    return completed();
+  });
   worker.assignMethod("createOrder", async (/** @type {any} */ workflowStateJson) => {
     console.log("createOrder", workflowStateJson);
     const workflow = readWorkflow(workflowStateJson);
