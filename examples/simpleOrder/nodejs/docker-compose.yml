@@ -1,0 +1,13 @@
+services:
+  simple-order-node:
+    build:
+      context: .
+      dockerfile: examples/simpleOrder/nodejs/Dockerfile
+    env_file:
+      - examples/simpleOrder/nodejs/.env
+    environment:
+      WORKFLOW_API_URL: http://api:3000
+    depends_on:
+      api:
+        condition: service_started
+    restart: unless-stopped

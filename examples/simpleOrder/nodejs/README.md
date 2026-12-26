@@ -18,3 +18,16 @@ node examples/simpleOrder/nodejs/worker.js
 ```
 
 The worker polls only `simpleOrder` version `2` workflows in `idle` or `running` state. Press Ctrl+C to stop polling.
+
+## Docker: 10 parallel workers
+
+Set the worker token in `examples/simpleOrder/nodejs/.env` to match the API's `BEARER_TOKEN`, and ensure the `simpleOrder` version `2` definition is registered. From the repository root, start the API and ten worker containers:
+
+```sh
+docker compose \
+  -f docker-compose.yml \
+  -f examples/simpleOrder/nodejs/docker-compose.yml \
+  up --build --scale simple-order-node=10
+```
+
+Each container loads the definition from the API and continuously processes graph-ready tasks. Task-creation conflicts are handled by the SDK, allowing the ten workers to compete safely for available tasks. Press Ctrl+C to stop the stack.
