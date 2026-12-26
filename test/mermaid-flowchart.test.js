@@ -68,7 +68,10 @@ test("identifies diamond decisions and preserves outgoing edge labels", () => {
 test("simpleOrder example loads its Mermaid file and assigns every task", async () => {
   const worker = await createWorker({
     apiUrl: "http://workflow.test",
-    token: "test-token"
+    token: "test-token",
+    typeName: "simpleOrder",
+    typeVersion: 1,
+    definitionSource: "file"
   });
 
   assert.equal(worker.typeName, "simpleOrder");
@@ -140,6 +143,20 @@ flowchart TD
   assert.doesNotMatch(html, /<h1>/);
   assert.doesNotMatch(html, /<title>Workflow definition<\/title>/);
   assert.match(html, /document\.title = title\.replace/);
+});
+
+test("renders workflow ID beneath the Mermaid title on workflow HTML pages", () => {
+  const html = renderWorkflowHtml(`---
+title: My workflow
+---
+flowchart TD
+  start --> END`, {}, 42);
+
+  assert.match(html, /const workflowId = 42;/);
+  assert.match(html, /id="workflow-title"/);
+  assert.match(html, /id="workflow-id"/);
+  assert.match(html, /Workflow-Nr\.: \$\{workflowId\}/);
+  assert.match(html, /definition\.slice\(frontmatterMatch\[0\]\.length\)/);
 });
 
 test("worker creates, runs, and finishes an eligible task", async () => {

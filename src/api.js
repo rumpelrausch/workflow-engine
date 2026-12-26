@@ -396,7 +396,7 @@ app.get("/workflow/html/:id", async (req, res, next) => {
     for (const row of rows) {
       if (row.task_name !== null) workflowState[row.task_name] = { state: row.task_state };
     }
-    res.type("html").send(renderWorkflowHtml(rows[0].definition, workflowState));
+    res.type("html").send(renderWorkflowHtml(rows[0].definition, workflowState, req.params.id));
   } catch (error) { next(error); }
 });
 

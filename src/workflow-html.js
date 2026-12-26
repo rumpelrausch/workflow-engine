@@ -1,4 +1,4 @@
-function renderWorkflowHtml(definition, workflowState = {}) {
+function renderWorkflowHtml(definition, workflowState = {}, workflowId = null) {
   if (typeof definition !== "string") {
     throw new TypeError("Workflow definition must be a string");
   }
@@ -22,6 +22,10 @@ function renderWorkflowHtml(definition, workflowState = {}) {
     ...taskClasses
   ].join("\n");
   const serializedDefinition = serializeForScript(renderedDefinition);
+  const serializedWorkflowId = serializeForScript(workflowId);
+  const workflowHeading = workflowId === null
+    ? ""
+    : '<h1 id="workflow-title" hidden></h1><p id="workflow-id" hidden></p>';
 
   return `<!doctype html>
 <html lang="en">
@@ -33,11 +37,23 @@ function renderWorkflowHtml(definition, workflowState = {}) {
     import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
     mermaid.initialize({ startOnLoad: false, securityLevel: "strict" });
     const definition = ${serializedDefinition};
-    const frontmatter = definition.match(/^---\\s*\\r?\\n([\\s\\S]*?)\\r?\\n---(?:\\r?\\n|$)/);
-    const title = frontmatter?.[1].match(/^title:\\s*(.*?)\\s*$/m)?.[1] || "";
+    const workflowId = ${serializedWorkflowId};
+    const frontmatterMatch = definition.match(/^---\\s*\\r?\\n([\\s\\S]*?)\\r?\\n---(?:\\r?\\n|$)/);
+    const frontmatter = frontmatterMatch?.[1];
+    const title = frontmatter?.match(/^title:\\s*(.*?)\\s*$/m)?.[1] || "";
     document.title = title.replace(/^(['"])(.*)\\1$/, "$2");
+    if (workflowId !== null) {
+      const titleElement = document.getElementById("workflow-title");
+      titleElement.textContent = document.title;
+      titleElement.hidden = !document.title;
+      const workflowElement = document.getElementById("workflow-id");
+      workflowElement.textContent = \`Workflow-Nr.: \${workflowId}\`;
+      workflowElement.hidden = false;
+    }
     const diagram = document.getElementById("diagram");
-    diagram.textContent = definition;
+    diagram.textContent = workflowId !== null && frontmatterMatch
+      ? definition.slice(frontmatterMatch[0].length)
+      : definition;
     try {
       await mermaid.run({ nodes: [diagram] });
       for (const node of diagram.querySelectorAll("g.workflowTaskStatusFinished, g.workflowTaskStatusError, g.workflowTaskStatusSkipped")) {
@@ -111,6 +127,7 @@ function renderWorkflowHtml(definition, workflowState = {}) {
 <body>
   <main>
     <p id="render-error" role="alert"></p>
+    ${workflowHeading}
     <pre id="diagram" class="mermaid"></pre>
   </main>
 </body>
