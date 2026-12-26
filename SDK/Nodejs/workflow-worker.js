@@ -149,23 +149,42 @@ class WorkflowWorker {
         return true;
       }
 
-      const endPredecessors = this.flowchart.predecessors.get("END");
-      if (this.flowchart.tasks.every(task => taskStates[task.id]?.state === "finished") &&
-          endPredecessors.every(id => taskStates[id]?.state === "finished")) {
+      if (this.flowchart.tasks.every(task =>
+        ["finished", "skipped"].includes(taskStates[task.id]?.state)
+      ) && this.#taskAvailability("END", taskStates) === "ready") {
         await this.#request(`/workflow/state/${encodeURIComponent(workflow.id)}/finished`, { method: "PATCH" });
         return true;
       }
 
-      const available = this.flowchart.tasks.filter(task =>
-        (!Object.prototype.hasOwnProperty.call(taskStates, task.id) ||
-          taskStates[task.id]?.state === "retry") &&
-        this.flowchart.predecessors.get(task.id).every(id => taskStates[id]?.state === "finished")
-      );
+      for (const task of this.flowchart.tasks) {
+        const taskState = taskStates[task.id];
+        const isRetry = taskState?.state === "retry";
+        const isAssigned = taskState?.state === "assigned";
+        if (taskState && !isRetry && !isAssigned) continue;
 
-      for (const task of available) {
-        const isRetry = taskStates[task.id]?.state === "retry";
+        const availability = this.#taskAvailability(task.id, taskStates);
+        if (availability === "blocked") continue;
+        if (availability === "skipped") {
+          if (!taskState) {
+            try {
+              await this.#request(
+                `/workflow/tasks/${encodeURIComponent(workflow.id)}/${encodeURIComponent(task.id)}`,
+                { method: "POST", body: { payload: task.payload } }
+              );
+            } catch (error) {
+              if (error instanceof WorkflowApiError && error.status === 409) continue;
+              throw error;
+            }
+          }
+          await this.#request(
+            `/workflow/tasks/${encodeURIComponent(workflow.id)}/${encodeURIComponent(task.id)}/skipped`,
+            { method: "PATCH", body: {} }
+          );
+          return true;
+        }
+
         let created = workflow;
-        if (!isRetry) {
+        if (!isRetry && !isAssigned) {
           try {
             created = await this.#request(
               `/workflow/tasks/${encodeURIComponent(workflow.id)}/${encodeURIComponent(task.id)}`,
@@ -191,6 +210,21 @@ class WorkflowWorker {
     return false;
   }
 
+  #taskAvailability(taskId, taskStates) {
+    const incomingEdges = this.flowchart.incomingEdges.get(taskId) || [];
+    let activePredecessors = 0;
+    for (const edge of incomingEdges) {
+      const predecessor = taskStates[edge.from];
+      if (predecessor?.state === "skipped") continue;
+      if (predecessor?.state !== "finished") return "blocked";
+      const sourceNode = this.flowchart.nodes.find(node => node.id === edge.from);
+      if (sourceNode?.isDecision && edge.label !== null &&
+          predecessor.conditionResult !== edge.label) continue;
+      activePredecessors++;
+    }
+    return incomingEdges.length === 0 || activePredecessors > 0 ? "ready" : "skipped";
+  }
+
   async #executeTask(workflowId, task, workflow) {
     let result;
     try {
@@ -199,6 +233,23 @@ class WorkflowWorker {
       result = JSON.parse(returned);
       if (!result || !["finished", "error"].includes(result.state)) {
         throw new Error('Task result must include state "finished" or "error"');
+      }
+      if (Object.prototype.hasOwnProperty.call(result, "conditionResult") &&
+          typeof result.conditionResult !== "string") {
+        throw new Error("conditionResult must be a string");
+      }
+      if (task.isDecision && result.state === "finished" &&
+          typeof result.conditionResult !== "string") {
+        throw new Error("Decision tasks must return a string conditionResult");
+      }
+      if (task.isDecision && result.state === "finished") {
+        const outgoingEdges = this.flowchart.edges.filter(edge => edge.from === task.id);
+        const labeledEdges = outgoingEdges.filter(edge => edge.label !== null);
+        if (labeledEdges.length > 0 &&
+            !labeledEdges.some(edge => edge.label === result.conditionResult) &&
+            !outgoingEdges.some(edge => edge.label === null)) {
+          throw new Error(`conditionResult "${result.conditionResult}" does not match an outgoing decision label`);
+        }
       }
       if (!Object.prototype.hasOwnProperty.call(result, "payload")) result.payload = {};
       JSON.stringify(result.payload);
@@ -214,6 +265,9 @@ class WorkflowWorker {
     }
 
     const taskResultBody = { payload: result.payload };
+    if (Object.prototype.hasOwnProperty.call(result, "conditionResult")) {
+      taskResultBody.conditionResult = result.conditionResult;
+    }
     for (const name of ["filterValue1", "filterValue2", "filterValue3", "filterValue4"]) {
       if (Object.prototype.hasOwnProperty.call(result, name)) taskResultBody[name] = result[name];
     }
@@ -228,8 +282,9 @@ class WorkflowWorker {
     }
 
     const taskStates = taskResultWorkflow?.workflowState || {};
-    if (this.flowchart.tasks.every(candidate => taskStates[candidate.id]?.state === "finished") &&
-        this.flowchart.predecessors.get("END").every(id => taskStates[id]?.state === "finished")) {
+    if (this.flowchart.tasks.every(candidate =>
+      ["finished", "skipped"].includes(taskStates[candidate.id]?.state)
+    ) && this.#taskAvailability("END", taskStates) === "ready") {
       await this.#request(`/workflow/state/${encodeURIComponent(workflowId)}/finished`, { method: "PATCH" });
     }
   }

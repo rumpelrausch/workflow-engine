@@ -8,9 +8,10 @@ function parseNode(source, lineNumber) {
 
   const id = match[1];
   const rest = match[2].trim();
-  if (!rest) return { id, payload: {} };
+  if (!rest) return { id, payload: {}, isDecision: false, hasShape: false };
 
   let content;
+  let isDecision = false;
   if (rest.startsWith("((") && rest.endsWith("))")) {
     content = rest.slice(2, -2);
   } else if (rest.startsWith("{{") && rest.endsWith("}}")) {
@@ -30,8 +31,9 @@ function parseNode(source, lineNumber) {
       throw new Error(`Unsupported Mermaid node shape on line ${lineNumber}`);
     }
     content = rest.slice(1, -1);
+    isDecision = rest[0] === "{";
   }
-  return { id, payload: {} };
+  return { id, payload: {}, isDecision, hasShape: true };
 }
 
 function splitEdge(line, lineNumber) {
@@ -72,13 +74,15 @@ function splitEdge(line, lineNumber) {
   if (!found) return null;
   const left = line.slice(0, found.start).trim();
   let right = line.slice(found.end).trim();
+  let label = null;
   if (right.startsWith("|")) {
     const labelEnd = right.indexOf("|", 1);
     if (labelEnd < 0) throw new Error(`Unterminated edge label on line ${lineNumber}`);
+    label = right.slice(1, labelEnd).trim();
     right = right.slice(labelEnd + 1).trim();
   }
   if (!left || !right) throw new Error(`Missing node at edge on line ${lineNumber}`);
-  return [left, right];
+  return [left, right, label];
 }
 
 function parseMermaidFlowchart(text) {
@@ -99,6 +103,7 @@ function parseMermaidFlowchart(text) {
   }
   const nodesById = new Map();
   const edges = [];
+  const incomingEdges = new Map();
   let headerSeen = false;
 
   const registerNode = (source, lineNumber) => {
@@ -106,7 +111,10 @@ function parseMermaidFlowchart(text) {
     const existing = nodesById.get(node.id);
     if (!existing) {
       nodesById.set(node.id, node);
-      return node.id;
+      incomingEdges.set(node.id, []);
+    } else if (node.hasShape) {
+      existing.isDecision = node.isDecision;
+      existing.hasShape = true;
     }
     return node.id;
   };
@@ -125,9 +133,12 @@ function parseMermaidFlowchart(text) {
     const lineNumber = index + 1;
     const edge = splitEdge(line, lineNumber);
     if (edge) {
-      const left = registerNode(edge[0], lineNumber);
-      const right = registerNode(edge[1], lineNumber);
-      edges.push([left, right]);
+      const [source, target, label] = edge;
+      const from = registerNode(source, lineNumber);
+      const to = registerNode(target, lineNumber);
+      const parsedEdge = { from, to, label };
+      edges.push(parsedEdge);
+      incomingEdges.get(to).push(parsedEdge);
     } else {
       registerNode(line, lineNumber);
     }
@@ -139,7 +150,7 @@ function parseMermaidFlowchart(text) {
   const ids = [...nodesById.keys()];
   const predecessors = new Map(ids.map(id => [id, []]));
   const successors = new Map(ids.map(id => [id, []]));
-  for (const [from, to] of edges) {
+  for (const { from, to } of edges) {
     predecessors.get(to).push(from);
     successors.get(from).push(to);
   }
@@ -173,12 +184,15 @@ function parseMermaidFlowchart(text) {
 
   const nodes = topologicalOrder.map(id => ({
     id,
-    payload: nodesById.get(id).payload
+    payload: nodesById.get(id).payload,
+    isDecision: nodesById.get(id).isDecision
   }));
   return {
     nodes,
     tasks: nodes.filter(node => node.id !== "END"),
-    predecessors
+    edges,
+    predecessors,
+    incomingEdges
   };
 }
 

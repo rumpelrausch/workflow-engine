@@ -55,29 +55,40 @@ async function createWorker(config = {}) {
     console.log(`Created order ${orderId} for ${input.customer}`);
     return completed({ orderId, order: input }, {filterValue2: orderId});
   });
-  worker.assignMethod("logInit", async workflowStateJson => {
-    console.log("logInit", workflowStateJson);
+  worker.assignMethod("determineDocType", async workflowStateJson => {
+    console.log("determineDocType", workflowStateJson);
     const workflow = readWorkflow(workflowStateJson);
-    const order = workflow.workflowState.loadData.payload.order;
-    console.log(`Initialized order processing for ${order.customer}`);
-    return completed({ initialized: true, customer: order.customer });
+    const orderId = workflow.workflowState.createOrder.payload.orderId;
+    console.log(`Selected PDF format for ${orderId}`);
+    return completed({ documentType: "pdf" }, { conditionResult: "pdf" });
   });
   worker.assignMethod("createOrderPdf", async workflowStateJson => {
     console.log("createOrderPdf", workflowStateJson);
     const workflow = readWorkflow(workflowStateJson);
     const orderId = workflow.workflowState.createOrder.payload.orderId;
     const pdfPath = `orders/${orderId}.pdf`;
-    throw new Error('failed to create pdf');
+    // throw new Error('failed to create pdf');
     console.log(`Generated example PDF reference ${pdfPath}`);
     return completed({ orderId, pdfPath });
+  });
+  worker.assignMethod("createOrderXml", async workflowStateJson => {
+    console.log("createOrderXml", workflowStateJson);
+    const workflow = readWorkflow(workflowStateJson);
+    const orderId = workflow.workflowState.createOrder.payload.orderId;
+    const xmlPath = `orders/${orderId}.xml`;
+    console.log(`Generated example XML reference ${xmlPath}`);
+    return completed({ orderId, xmlPath });
   });
   worker.assignMethod("logFinished", async workflowStateJson => {
     console.log("logFinished", workflowStateJson);
     const workflow = readWorkflow(workflowStateJson);
     const orderId = workflow.workflowState.createOrder.payload.orderId;
-    const pdfPath = workflow.workflowState.createOrderPdf.payload.pdfPath;
-    console.log(`Finished ${orderId}; PDF reference: ${pdfPath}`);
-    return completed({ orderId, pdfPath, logged: true });
+    const documentType = workflow.workflowState.determineDocType.conditionResult;
+    const documentPath = documentType === "pdf"
+      ? workflow.workflowState.createOrderPdf.payload.pdfPath
+      : workflow.workflowState.createOrderXml.payload.xmlPath;
+    console.log(`Finished ${orderId}; ${documentType.toUpperCase()} reference: ${documentPath}`);
+    return completed({ orderId, documentType, documentPath, logged: true });
   });
 
   if (!worker.isComplete()) {

@@ -99,11 +99,19 @@ async function initialize() {
       state VARCHAR(16) NOT NULL,
       update_date BIGINT UNSIGNED NOT NULL,
       payload JSON NOT NULL,
+      condition_result TEXT NULL,
       PRIMARY KEY (workflow_id, task_name),
       CONSTRAINT fk_workflow_task FOREIGN KEY (workflow_id)
         REFERENCES workflow_instances(id) ON DELETE CASCADE
     )
   `);
+  const [taskColumns] = await pool.execute(
+    `SELECT COLUMN_NAME FROM information_schema.COLUMNS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'workflow_tasks'`
+  );
+  if (!taskColumns.some(column => column.COLUMN_NAME === "condition_result")) {
+    await pool.execute("ALTER TABLE workflow_tasks ADD COLUMN condition_result TEXT NULL");
+  }
 }
 
 module.exports = { pool, initialize };

@@ -56,7 +56,7 @@ async function getWorkflow(id) {
   if (!rows.length) return null;
   const workflow = rows[0];
   const [taskRows] = await pool.execute(
-    "SELECT task_name, state, update_date, payload FROM workflow_tasks WHERE workflow_id = ?",
+    "SELECT task_name, state, update_date, payload, condition_result FROM workflow_tasks WHERE workflow_id = ?",
     [id]
   );
   const workflowState = {};
@@ -66,6 +66,9 @@ async function getWorkflow(id) {
       updateDate: Number(task.update_date),
       payload: parsePayload(task.payload)
     };
+    if (task.condition_result !== null) {
+      workflowState[task.task_name].conditionResult = task.condition_result;
+    }
   }
   return {
     id: Number(workflow.id),
@@ -234,7 +237,7 @@ const openapiSpec = {
     "/workflow/tasks/{workflowId}/{taskName}/{state}": {
       patch: {
         summary: "Update a task",
-        description: "Task states are running, finished, error, or retry. Retry is allowed from error and reactivates the workflow; running is allowed from assigned, retry, or running.",
+        description: "Task states are running, finished, error, retry, or skipped. conditionResult is an optional string stored on the task. Retry is allowed from error and reactivates the workflow; running is allowed from assigned, retry, or running; skipped is set for unselected decision branches.",
         requestBody: {
           content: {
             "application/json": {
@@ -242,6 +245,7 @@ const openapiSpec = {
                 type: "object",
                 properties: {
                   payload: {},
+                  conditionResult: { type: "string" },
                   filterValue1: { type: "string", nullable: true, maxLength: 255 },
                   filterValue2: { type: "string", nullable: true, maxLength: 255 },
                   filterValue3: { type: "string", nullable: true, maxLength: 255 },
@@ -557,19 +561,25 @@ app.patch("/workflow/tasks/:workflowId/:taskName/:state", async (req, res, next)
       await connection.rollback();
       return res.status(404).json({ error: "task not found" });
     }
-    if (!["running", "finished", "error", "retry"].includes(req.params.state)) {
+    if (!["running", "finished", "error", "retry", "skipped"].includes(req.params.state)) {
       await connection.rollback();
       return res.status(428).json({ error: "invalid task state" });
     }
     const current = taskRows[0].state;
     if ((req.params.state === "running" && !["assigned", "running", "retry"].includes(current)) ||
         (req.params.state === "retry" && !["error", "retry"].includes(current)) ||
+        (req.params.state === "skipped" && !["assigned", "retry", "skipped"].includes(current)) ||
         (["finished", "error"].includes(req.params.state) && !["running", req.params.state].includes(current))) {
       await connection.rollback();
       return res.status(422).json({ error: "task state prerequisite failed" });
     }
 
     const body = req.body || {};
+    if (Object.prototype.hasOwnProperty.call(body, "conditionResult") &&
+        typeof body.conditionResult !== "string") {
+      await connection.rollback();
+      return res.status(422).json({ error: "conditionResult must be a string" });
+    }
     const filterFields = [1, 2, 3, 4]
       .filter(index => Object.prototype.hasOwnProperty.call(body, `filterValue${index}`))
       .map(index => ({
@@ -587,8 +597,15 @@ app.patch("/workflow/tasks/:workflowId/:taskName/:state", async (req, res, next)
       ? body.payload
       : parsePayload(taskRows[0].payload);
     await connection.execute(
-      "UPDATE workflow_tasks SET state = ?, update_date = ?, payload = ? WHERE workflow_id = ? AND task_name = ?",
-      [req.params.state, timestamp, JSON.stringify(payload), req.params.workflowId, req.params.taskName]
+      "UPDATE workflow_tasks SET state = ?, update_date = ?, payload = ?, condition_result = ? WHERE workflow_id = ? AND task_name = ?",
+      [
+        req.params.state,
+        timestamp,
+        JSON.stringify(payload),
+        body.conditionResult ?? null,
+        req.params.workflowId,
+        req.params.taskName
+      ]
     );
     const instanceAssignments = filterFields.map(({ column }) => `${column} = ?`);
     const instanceValues = filterFields.map(({ value }) => value);

@@ -51,6 +51,7 @@ Main tasks:
 1. Get  alist of workflows with states "idle" or "running".
 2. Pick the next workflow; "running" has precedence over "idle".
 3. Evaluate the workflow task list and find the next task to be executed.
+  - Diamond nodes use the task's string "conditionResult" to select the matching labeled outgoing edge; tasks on unselected branches are marked "skipped".
   - If no task is available for execution:
     - Pick the next open workflow from the list; Go to 3.
     - If no workflow with available tasks is found: Sleep for a configurable time. 
@@ -59,7 +60,7 @@ Main tasks:
 5. Change the task state to "running" via "PATCH /workflow/tasks/$workflowId/$taskName/$state".
 6. Perform task method/function.
   - Function returns JSON which is handled by SDK:
-    "state", "payload" and "filterValue1" to "filterValue4" are stored via "PATCH /workflow/tasks/$workflowId/$taskName/$state"
+    "state", "payload", optional "conditionResult", and "filterValue1" to "filterValue4" are stored via "PATCH /workflow/tasks/$workflowId/$taskName/$state"
     - Exceptions are caught by SDK.
       - Sets "state" to "error" and "payload" to `{"errorMessage": <string>}`
 7. Go to 1.
@@ -79,9 +80,12 @@ Returned JSON:
 {
   "state": <string>, // "finished", "error"
   "payload": {}, // arbitrary payload JSON
+  "conditionResult": <string>, // mandatory for successful diamond decision nodes
   "filterValue1": <string|null>, // optional workflow filter values
   "filterValue2": <string|null>,
   "filterValue3": <string|null>,
   "filterValue4": <string|null>
 }
 ```
+
+Decision node `conditionResult` values match outgoing Mermaid edge labels exactly. Unselected branch tasks are persisted with state "skipped"; downstream tasks wait until all active predecessors finish.

@@ -4,24 +4,25 @@ The SDKs are in `Nodejs/` and `PHP8/`. Each worker is configured for one workflo
 
 ## Workflow definition format
 
-Definitions use a directed Mermaid flowchart with one node or edge per line. A node ID is its task ID; `END` is required, must be a sink, and is not a task. Every task node must have a path to `END`, and cycles are rejected. All branches are executed; a node with multiple predecessors waits until they have all finished.
+Definitions use a directed Mermaid flowchart with one node or edge per line. A node ID is its task ID; `END` is required, must be a sink, and is not a task. Every task node must have a path to `END`, and cycles are rejected. Diamond decision nodes select labeled branches using their `conditionResult`; a node with multiple active predecessors waits until they have all finished.
 
 Node labels are only for display; the SDK starts tasks with an empty payload. The simple-order workflow uses [`examples/simpleOrder/simpleOrder.mmd`](../examples/simpleOrder/simpleOrder.mmd) as its definition:
 
 ```mermaid
 ---
-title: Auftrag anlegen (Beispiel)
+title: Auftrag anlegen (Beispiel 2)
 ---
 graph TD
-	loadData --> createOrder
-    loadData --> logInit
-    createOrder --> createOrderPdf
-    logInit --> logFinished
+    loadData --> createOrder
+    createOrder --> determineDocType{determineDocType}
+    determineDocType -->|pdf| createOrderPdf
+    determineDocType -->|xml| createOrderXml
     createOrderPdf --> logFinished
+    createOrderXml --> logFinished
     logFinished --> END([END])
 ```
 
-The current parser supports `flowchart`/`graph` directions, common node shapes, and `-->`, `---`, `==>`, and `-.->` edges (optionally labeled with `|text|`). Put each edge on its own line.
+The current parser supports `flowchart`/`graph` directions, common node shapes, and `-->`, `---`, `==>`, and `-.->` edges (optionally labeled with `|text|`). A diamond node (`{...}`) is treated as a decision: successful results must include a string `conditionResult`, matched exactly to outgoing labels. Unlabeled outgoing edges are always active. Put each edge on its own line.
 
 ## Public SDK methods
 
@@ -38,6 +39,33 @@ The current parser supports `flowchart`/`graph` directions, common node shapes, 
 
 Initialization, assignment, and `setOneShot` return the worker instance for chaining. Node.js exports `WorkflowApiError` with a `status` property; PHP exposes `WorkflowApiException` with `statusCode`.
 Since `initializeFromApi()` performs an HTTP request, await its promise before calling `assignMethod()`.
+
+## Task callback signature
+
+`assignMethod(taskId, callback)` binds one function/callable to a Mermaid task. The SDK calls it after the task has been marked `running`, passing a JSON string snapshot of the complete workflow:
+
+```text
+Node.js: (workflowStateJson: string) => string | Promise<string>
+PHP 8:   callable(string $workflowStateJson): string
+```
+
+Parse the input string to read workflow-level values (`id`, `typeName`, `typeVersion`, `state`, `payload`, and filter values) and prior task results in `workflowState`. Each task entry contains `state`, `updateDate`, and `payload`; decision tasks may also have `conditionResult`.
+
+The callback must return a JSON string representing an object with this shape:
+
+```jsonc
+{
+  "state": "finished", // successful completion, or "error"
+  "payload": {}, // optional; defaults to {}
+  "conditionResult": "pdf", // optional except for successful diamond decision tasks
+  "filterValue1": "customer-123", // optional; each value may be a string or null
+  "filterValue2": null,
+  "filterValue3": null,
+  "filterValue4": null
+}
+```
+
+`conditionResult` is a top-level result property, not part of `payload`. For a successful diamond decision task, it is required and must exactly match an outgoing labeled edge; unlabeled outgoing edges remain active. Tasks on unselected branches are saved as `skipped`. Filter values are persisted on the workflow instance and are limited to 255 characters. A thrown exception or invalid result is recorded as an `error` task with an `errorMessage` in its payload; returning `"error"` also marks the workflow as errored.
 
 ## Node.js
 
@@ -67,7 +95,7 @@ if (!worker.isComplete()) throw new Error("Worker has missing task assignments")
 await worker.run();
 ```
 
-Use `initializeWithMermaid(typeName, typeVersion, text)` for an embedded definition. A task method receives the complete workflow JSON string and must return a JSON string containing `state` (`finished` or `error`) and optional `payload`. It may also return any of `filterValue1` through `filterValue4`; the SDK persists them atomically with the task result. Thrown errors are recorded as task errors with an `errorMessage`. Call `setOneShot(true)` to return from `run()` after one task result has been persisted. `run({ signal })` can also be stopped with an `AbortSignal` or by calling `stop()`.
+Use `initializeWithMermaid(typeName, typeVersion, text)` for an embedded definition. See [Task callback signature](#task-callback-signature) for callback input, return fields, and decision behavior. Call `setOneShot(true)` to return from `run()` after one task result has been persisted. `run({ signal })` can also be stopped with an `AbortSignal` or by calling `stop()`.
 
 ## PHP 8
 
@@ -99,7 +127,7 @@ if (!$worker->isComplete()) {
 $worker->run();
 ```
 
-Use `initializeWithMermaid(typeName, typeVersion, text)` for a local definition. Task callables may return `filterValue1` through `filterValue4` in their JSON result; the SDK saves those values atomically with the task result. Call `setOneShot(true)` to return after one task is processed, or `stop()` to end the polling loop.
+Use `initializeWithMermaid(typeName, typeVersion, text)` for a local definition. See [Task callback signature](#task-callback-signature) for callback input, return fields, and decision behavior. Call `setOneShot(true)` to return after one task is processed, or `stop()` to end the polling loop.
 
 ## Duty cycle
 

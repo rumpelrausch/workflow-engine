@@ -12,11 +12,13 @@ function renderWorkflowHtml(definition, workflowState = {}) {
     if (!/^[A-Za-z0-9_][A-Za-z0-9_-]*$/.test(taskId) || taskId === "END") continue;
     if (taskState.state === "finished") taskClasses.push(`class ${taskId} workflowTaskStatusFinished`);
     if (taskState.state === "error") taskClasses.push(`class ${taskId} workflowTaskStatusError`);
+    if (taskState.state === "skipped") taskClasses.push(`class ${taskId} workflowTaskStatusSkipped`);
   }
   const renderedDefinition = [
     definition,
     "classDef workflowTaskStatusFinished fill:#e6f4ea,stroke:#188038,stroke-width:2px",
     "classDef workflowTaskStatusError fill:#fce8e6,stroke:#b3261e,stroke-width:2px",
+    "classDef workflowTaskStatusSkipped fill:#f1f3f4,stroke:#80868b,stroke-width:2px,stroke-dasharray: 5 5",
     ...taskClasses
   ].join("\n");
   const serializedDefinition = serializeForScript(renderedDefinition);
@@ -38,13 +40,16 @@ function renderWorkflowHtml(definition, workflowState = {}) {
     diagram.textContent = definition;
     try {
       await mermaid.run({ nodes: [diagram] });
-      for (const node of diagram.querySelectorAll("g.workflowTaskStatusFinished, g.workflowTaskStatusError")) {
-        const state = node.classList.contains("workflowTaskStatusFinished") ? "finished" : "error";
+      for (const node of diagram.querySelectorAll("g.workflowTaskStatusFinished, g.workflowTaskStatusError, g.workflowTaskStatusSkipped")) {
+        const state = node.classList.contains("workflowTaskStatusFinished")
+          ? "finished"
+          : node.classList.contains("workflowTaskStatusSkipped") ? "skipped" : "error";
         const bounds = node.getBBox();
         const badge = document.createElementNS("http://www.w3.org/2000/svg", "g");
         badge.setAttribute("class", "workflow-task-status");
         badge.setAttribute("role", "img");
-        badge.setAttribute("aria-label", state === "finished" ? "check" : "alert");
+        const label = state === "finished" ? "check" : state === "error" ? "alert" : "skipped";
+        badge.setAttribute("aria-label", label);
         badge.setAttribute("transform", \`translate(\${bounds.x + bounds.width - 22},\${bounds.y + 2})\`);
         if (state === "finished") {
           const circle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
@@ -61,6 +66,19 @@ function renderWorkflowHtml(definition, workflowState = {}) {
           check.setAttribute("stroke-linecap", "round");
           check.setAttribute("stroke-linejoin", "round");
           badge.append(check);
+        } else if (state === "skipped") {
+          const circle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+          circle.setAttribute("cx", "11");
+          circle.setAttribute("cy", "11");
+          circle.setAttribute("r", "10");
+          circle.setAttribute("fill", "#80868b");
+          badge.append(circle);
+          const line = document.createElementNS("http://www.w3.org/2000/svg", "path");
+          line.setAttribute("d", "M6 11h10");
+          line.setAttribute("stroke", "#ffffff");
+          line.setAttribute("stroke-width", "2");
+          line.setAttribute("stroke-linecap", "round");
+          badge.append(line);
         } else {
           const triangle = document.createElementNS("http://www.w3.org/2000/svg", "path");
           triangle.setAttribute("d", "M11 1L21 20H1Z");
@@ -81,7 +99,7 @@ function renderWorkflowHtml(definition, workflowState = {}) {
           badge.append(alertDot);
         }
         const title = document.createElementNS("http://www.w3.org/2000/svg", "title");
-        title.textContent = state === "finished" ? "check" : "alert";
+        title.textContent = label;
         badge.append(title);
         node.append(badge);
       }

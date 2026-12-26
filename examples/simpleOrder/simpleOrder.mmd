@@ -1,10 +1,11 @@
 ---
-title: Auftrag anlegen (Beispiel)
+title: Auftrag anlegen (Beispiel 2)
 ---
 graph TD
-	loadData --> createOrder
-    loadData --> logInit
-    createOrder --> createOrderPdf
-    logInit --> logFinished
+    loadData --> createOrder
+    createOrder --> determineDocType{determineDocType}
+    determineDocType -->|pdf| createOrderPdf
+    determineDocType -->|xml| createOrderXml
     createOrderPdf --> logFinished
+    createOrderXml --> logFinished
     logFinished --> END([END])

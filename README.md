@@ -48,7 +48,21 @@ Templates are the initial empty definition registry. They are identified by `typ
 - `POST|PUT|PATCH /workflowDefinition/{typeName}/{typeVersion}`
 - `DELETE /workflowDefinition/{typeName}/{typeVersion}`
 
-The template `definition` is Mermaid flowchart text. Use the contents of [`examples/simpleOrder/simpleOrder.mmd`](examples/simpleOrder/simpleOrder.mmd) as the source for a simple workflow definition.
+The template `definition` is Mermaid flowchart text. The simple-order example is defined in [`examples/simpleOrder/simpleOrder.mmd`](examples/simpleOrder/simpleOrder.mmd):
+
+```mermaid
+---
+title: Auftrag anlegen (Beispiel 2)
+---
+graph TD
+    loadData --> createOrder
+    createOrder --> determineDocType{determineDocType}
+    determineDocType -->|pdf| createOrderPdf
+    determineDocType -->|xml| createOrderXml
+    createOrderPdf --> logFinished
+    createOrderXml --> logFinished
+    logFinished --> END([END])
+```
 
 Creating a workflow instance does not require a template to exist.
 
@@ -105,9 +119,11 @@ Content-Type: application/json
 {"payload":{"workerResult":"complete"}}
 ```
 
-The body may also include any of `filterValue1` through `filterValue4` (string or `null`). Those workflow filter values are updated atomically with the task state and payload.
+The body may also include a string `conditionResult` and any of `filterValue1` through `filterValue4` (string or `null`). The condition result is returned on the task entry in `workflowState`; workflow filter values are updated atomically with the task state and payload.
 
-Only `running`, `finished`, `error`, and `retry` are accepted. `running` is allowed from `assigned`, `retry`, or `running`. `finished` is allowed from `running` or `finished`; `error` is allowed from `running` or `error`; `retry` is allowed from `error` or `retry`. Setting a task to `retry` reactivates its workflow, and workers re-run the task once its predecessors are finished. Invalid prerequisites or filter values return 422. An invalid state returns 428, while unknown workflows or tasks return 404.
+Only `running`, `finished`, `error`, `retry`, and `skipped` are accepted. `running` is allowed from `assigned`, `retry`, or `running`. `finished` is allowed from `running` or `finished`; `error` is allowed from `running` or `error`; `retry` is allowed from `error` or `retry`. `skipped` is used by SDKs for tasks excluded by a decision branch. Setting a task to `retry` reactivates its workflow, and workers re-run the task once its predecessors are finished. Invalid prerequisites or filter values return 422. An invalid state returns 428, while unknown workflows or tasks return 404.
+
+Mermaid diamond nodes (for example, `check{Check}`) are decision tasks. Their task method must return a string `conditionResult`; it is persisted at `workflowState[taskName].conditionResult`. Labeled outgoing edges such as `check -->|approved| accept` are selected when their label exactly matches the result. Unselected tasks are recorded with state `skipped`, and downstream tasks become eligible when all active predecessors finish.
 
 If a create-task request disconnects before the database transaction is committed, the request is aborted and no task data is retained.
 

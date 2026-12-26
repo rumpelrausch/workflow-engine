@@ -39,11 +39,30 @@ test("parses the documented simple-order Mermaid source", () => {
   assert.deepEqual(flowchart.tasks.map(task => task.id), [
     "loadData",
     "createOrder",
-    "logInit",
+    "determineDocType",
     "createOrderPdf",
+    "createOrderXml",
     "logFinished"
   ]);
-  assert.deepEqual(flowchart.predecessors.get("logFinished"), ["logInit", "createOrderPdf"]);
+  assert.deepEqual(flowchart.predecessors.get("logFinished"), ["createOrderPdf", "createOrderXml"]);
+});
+
+test("identifies diamond decisions and preserves outgoing edge labels", () => {
+  const flowchart = parseMermaidFlowchart(`
+    flowchart TD
+    start --> choose
+    choose{Choose result} -->|approved| approve
+    choose -->|rejected| reject
+    approve --> END
+    reject --> END
+  `);
+
+  assert.equal(flowchart.tasks.find(task => task.id === "choose").isDecision, true);
+  assert.deepEqual(
+    flowchart.edges.filter(edge => edge.from === "choose").map(edge => edge.label),
+    ["approved", "rejected"]
+  );
+  assert.equal(flowchart.tasks.find(task => task.id === "start").isDecision, false);
 });
 
 test("simpleOrder example loads its Mermaid file and assigns every task", async () => {
@@ -93,11 +112,22 @@ test("renders status labels for finished and errored tasks", () => {
 
   assert.match(html, /class first workflowTaskStatusFinished/);
   assert.match(html, /class second workflowTaskStatusError/);
-  assert.match(html, /state === "finished" \? "check" : "alert"/);
+  assert.match(html, /state === "finished" \? "check" : state === "error" \? "alert" : "skipped"/);
   assert.match(html, /M6 11l3 3 6-7/);
   assert.match(html, /M11 1L21 20H1Z/);
   assert.match(html, /bounds\.x \+ bounds\.width - 22/);
   assert.match(html, /bounds\.y \+ 2/);
+});
+
+test("renders skipped tasks with a muted status indicator", () => {
+  const html = renderWorkflowHtml("flowchart TD\n first --> END", {
+    first: { state: "skipped" }
+  });
+
+  assert.match(html, /class first workflowTaskStatusSkipped/);
+  assert.match(html, /workflowTaskStatusSkipped fill:#f1f3f4/);
+  assert.match(html, /"workflowTaskStatusSkipped"\) \? "skipped" : "error"/);
+  assert.match(html, /"finished" \? "check" : state === "error" \? "alert" : "skipped"/);
 });
 
 test("uses only the title declared in Mermaid frontmatter", () => {
@@ -220,6 +250,10 @@ test("worker re-runs graph-ready tasks marked for retry without creating duplica
         workflow.workflowState.first.payload = JSON.parse(options.body).payload;
         return new Response(JSON.stringify(workflow), { status: 200 });
       }
+      if (path === "/workflow/state/7/finished") {
+        workflow.state = "finished";
+        return new Response(null, { status: 204 });
+      }
       throw new Error(`Unexpected request ${options.method} ${path}`);
     }
   });
@@ -237,6 +271,139 @@ test("worker re-runs graph-ready tasks marked for retry without creating duplica
   assert.equal(workflow.workflowState.first.state, "finished");
   assert.deepEqual(workflow.workflowState.first.payload, { attempt: 2 });
   assert.equal(calls.some(call => call.method === "POST"), false);
+});
+
+test("decision conditionResult selects its branch and skips unselected tasks", async () => {
+  const workflow = {
+    id: 7,
+    typeName: "sample",
+    typeVersion: 1,
+    state: "idle",
+    workflowState: {}
+  };
+  const invocations = [];
+  let worker;
+  const fetchImpl = async (url, options) => {
+    const path = new URL(url).pathname;
+    if (path.startsWith("/workflowList/")) {
+      return new Response(JSON.stringify(workflow.state === "finished" ? [] : [workflow]), { status: 200 });
+    }
+    if (path === "/workflow/state/7/running") {
+      workflow.state = "running";
+      return new Response(null, { status: 204 });
+    }
+    if (path === "/workflow/state/7/finished") {
+      workflow.state = "finished";
+      worker.stop();
+      return new Response(null, { status: 204 });
+    }
+    const taskMatch = /^\/workflow\/tasks\/7\/([^/]+)(?:\/(running|finished|error|skipped))?$/.exec(path);
+    if (!taskMatch) throw new Error(`Unexpected request ${options.method} ${path}`);
+    const [, taskId, state] = taskMatch;
+    if (options.method === "POST") {
+      workflow.workflowState[taskId] = { state: "assigned", payload: {} };
+      return new Response(JSON.stringify(workflow), { status: 200 });
+    }
+    if (state === "running") {
+      workflow.workflowState[taskId].state = "running";
+      return new Response(JSON.stringify(workflow), { status: 200 });
+    }
+    if (state === "finished") {
+      const result = JSON.parse(options.body);
+      if (taskId === "choose") assert.equal(result.conditionResult, "approved");
+      workflow.workflowState[taskId].state = "finished";
+      workflow.workflowState[taskId].payload = result.payload;
+      if (result.conditionResult !== undefined) {
+        workflow.workflowState[taskId].conditionResult = result.conditionResult;
+      }
+      return new Response(JSON.stringify(workflow), { status: 200 });
+    }
+    if (state === "skipped") {
+      workflow.workflowState[taskId].state = "skipped";
+      return new Response(JSON.stringify(workflow), { status: 200 });
+    }
+    throw new Error(`Unexpected request ${options.method} ${path}`);
+  };
+
+  worker = new WorkflowWorker({
+    apiUrl: "http://workflow.test",
+    token: "test-token",
+    fetchImpl
+  });
+  worker.initializeWithMermaid("sample", 1, `
+    flowchart TD
+    choose{Choose result} -->|approved| approve
+    choose -->|rejected| reject
+    approve --> END
+    reject --> END
+  `);
+  worker.assignMethod("choose", () => {
+    invocations.push("choose");
+    return JSON.stringify({ state: "finished", conditionResult: "approved" });
+  });
+  worker.assignMethod("approve", () => {
+    invocations.push("approve");
+    return JSON.stringify({ state: "finished" });
+  });
+  worker.assignMethod("reject", () => {
+    invocations.push("reject");
+    return JSON.stringify({ state: "finished" });
+  });
+
+  await worker.run();
+
+  assert.deepEqual(invocations, ["choose", "approve"]);
+  assert.equal(workflow.workflowState.choose.conditionResult, "approved");
+  assert.equal(workflow.workflowState.approve.state, "finished");
+  assert.equal(workflow.workflowState.reject.state, "skipped");
+  assert.equal(workflow.state, "finished");
+});
+
+test("decision task results require a string conditionResult", async () => {
+  const workflow = {
+    id: 7,
+    typeName: "sample",
+    typeVersion: 1,
+    state: "idle",
+    workflowState: {}
+  };
+  let worker;
+  const fetchImpl = async (url, options) => {
+    const path = new URL(url).pathname;
+    if (path.startsWith("/workflowList/")) {
+      return new Response(JSON.stringify(workflow.state === "error" ? [] : [workflow]), { status: 200 });
+    }
+    if (path === "/workflow/state/7/running") {
+      workflow.state = "running";
+      return new Response(null, { status: 204 });
+    }
+    if (path === "/workflow/state/7/error") {
+      workflow.state = "error";
+      worker.stop();
+      return new Response(null, { status: 204 });
+    }
+    const match = /^\/workflow\/tasks\/7\/choose(?:\/(running|error))?$/.exec(path);
+    if (!match) throw new Error(`Unexpected request ${options.method} ${path}`);
+    if (options.method === "POST") {
+      workflow.workflowState.choose = { state: "assigned", payload: {} };
+      return new Response(JSON.stringify(workflow), { status: 200 });
+    }
+    if (match[1] === "running") {
+      workflow.workflowState.choose.state = "running";
+      return new Response(JSON.stringify(workflow), { status: 200 });
+    }
+    workflow.workflowState.choose.state = "error";
+    workflow.workflowState.choose.payload = JSON.parse(options.body).payload;
+    return new Response(JSON.stringify(workflow), { status: 200 });
+  };
+  worker = new WorkflowWorker({ apiUrl: "http://workflow.test", token: "test-token", fetchImpl });
+  worker.initializeWithMermaid("sample", 1, "flowchart TD\n  choose{Choose} --> END");
+  worker.assignMethod("choose", () => JSON.stringify({ state: "finished" }));
+
+  await worker.run();
+
+  assert.equal(workflow.workflowState.choose.state, "error");
+  assert.match(workflow.workflowState.choose.payload.errorMessage, /conditionResult/);
 });
 
 test("initializes a worker from the workflow-definition API", async () => {

@@ -191,7 +191,7 @@ final class WorkflowWorker
             if ($edge !== null) {
                 $from = $this->registerNode($nodes, $edge[0], $lineNumber);
                 $to = $this->registerNode($nodes, $edge[1], $lineNumber);
-                $edges[] = [$from, $to];
+                $edges[] = ['from' => $from, 'to' => $to, 'label' => $edge[2]];
             } else {
                 $this->registerNode($nodes, $line, $lineNumber);
             }
@@ -205,13 +205,18 @@ final class WorkflowWorker
 
         $predecessors = [];
         $successors = [];
+        $incomingEdges = [];
         foreach ($nodes as $id => $_) {
             $predecessors[$id] = [];
             $successors[$id] = [];
+            $incomingEdges[$id] = [];
         }
-        foreach ($edges as [$from, $to]) {
+        foreach ($edges as $edge) {
+            $from = $edge['from'];
+            $to = $edge['to'];
             $predecessors[$to][] = $from;
             $successors[$from][] = $to;
+            $incomingEdges[$to][] = $edge;
         }
         if ($successors['END'] !== []) {
             throw new InvalidArgumentException('The "END" node cannot have outgoing edges');
@@ -261,12 +266,18 @@ final class WorkflowWorker
 
         $orderedNodes = [];
         foreach ($order as $id) {
-            $orderedNodes[] = ['id' => (string)$id, 'payload' => $nodes[$id]['payload']];
+            $orderedNodes[] = [
+                'id' => (string)$id,
+                'payload' => $nodes[$id]['payload'],
+                'isDecision' => $nodes[$id]['isDecision']
+            ];
         }
         return [
             'nodes' => $orderedNodes,
             'tasks' => array_values(array_filter($orderedNodes, static fn(array $node): bool => $node['id'] !== 'END')),
-            'predecessors' => $predecessors
+            'edges' => $edges,
+            'predecessors' => $predecessors,
+            'incomingEdges' => $incomingEdges
         ];
     }
 
@@ -276,6 +287,9 @@ final class WorkflowWorker
         $id = $node['id'];
         if (!array_key_exists($id, $nodes)) {
             $nodes[$id] = $node;
+        } elseif ($node['hasShape']) {
+            $nodes[$id]['isDecision'] = $node['isDecision'];
+            $nodes[$id]['hasShape'] = true;
         }
         return $id;
     }
@@ -288,9 +302,10 @@ final class WorkflowWorker
         $id = $match[1];
         $rest = trim($match[2]);
         if ($rest === '') {
-            return ['id' => $id, 'payload' => (object)[]];
+            return ['id' => $id, 'payload' => (object)[], 'isDecision' => false, 'hasShape' => false];
         }
 
+        $isDecision = false;
         if (str_starts_with($rest, '((') && str_ends_with($rest, '))')) {
             $label = substr($rest, 2, -2);
         } elseif (str_starts_with($rest, '{{') && str_ends_with($rest, '}}')) {
@@ -310,11 +325,14 @@ final class WorkflowWorker
                 throw new InvalidArgumentException("Unsupported Mermaid node shape on line $lineNumber");
             }
             $label = substr($rest, 1, -1);
+            $isDecision = $open === '{';
         }
 
         return [
             'id' => $id,
-            'payload' => (object)[]
+            'payload' => (object)[],
+            'isDecision' => $isDecision,
+            'hasShape' => true
         ];
     }
 
@@ -369,17 +387,19 @@ final class WorkflowWorker
 
         $left = trim(substr($line, 0, $found[0]));
         $right = trim(substr($line, $found[1]));
+        $label = null;
         if (str_starts_with($right, '|')) {
             $end = strpos($right, '|', 1);
             if ($end === false) {
                 throw new InvalidArgumentException("Unterminated edge label on line $lineNumber");
             }
+            $label = trim(substr($right, 1, $end - 1));
             $right = trim(substr($right, $end + 1));
         }
         if ($left === '' || $right === '') {
             throw new InvalidArgumentException("Missing node at edge on line $lineNumber");
         }
-        return [$left, $right];
+        return [$left, $right, $label];
     }
 
     private function runCycle(): bool
@@ -412,21 +432,7 @@ final class WorkflowWorker
                 }
             }
 
-            $endReady = true;
-            foreach ($this->flowchart['predecessors']['END'] as $id) {
-                if (($taskStates->{$id}->state ?? null) !== 'finished') {
-                    $endReady = false;
-                    break;
-                }
-            }
-            $allFinished = true;
-            foreach ($this->flowchart['tasks'] as $task) {
-                if (($taskStates->{$task['id']}->state ?? null) !== 'finished') {
-                    $allFinished = false;
-                    break;
-                }
-            }
-            if ($allFinished && $endReady) {
+            if ($this->isWorkflowComplete($taskStates)) {
                 $this->request('/workflow/state/' . rawurlencode($workflowId) . '/finished', 'PATCH');
                 return true;
             }
@@ -437,22 +443,40 @@ final class WorkflowWorker
                     ? ($taskStates->{$task['id']}->state ?? null)
                     : null;
                 $isRetry = $existingTaskState === 'retry';
-                if ($hasExistingTask && !$isRetry) {
-                    continue;
-                }
-                $ready = true;
-                foreach ($this->flowchart['predecessors'][$task['id']] as $predecessor) {
-                    if (($taskStates->{$predecessor}->state ?? null) !== 'finished') {
-                        $ready = false;
-                        break;
-                    }
-                }
-                if (!$ready) {
+                $isAssigned = $existingTaskState === 'assigned';
+                if ($hasExistingTask && !$isRetry && !$isAssigned) {
                     continue;
                 }
 
+                $availability = $this->taskAvailability($task['id'], $taskStates);
+                if ($availability === 'blocked') {
+                    continue;
+                }
+                if ($availability === 'skipped') {
+                    if (!$hasExistingTask) {
+                        try {
+                            $this->request(
+                                '/workflow/tasks/' . rawurlencode($workflowId) . '/' . rawurlencode($task['id']),
+                                'POST',
+                                ['payload' => $task['payload']]
+                            );
+                        } catch (WorkflowApiException $error) {
+                            if ($error->statusCode === 409) {
+                                continue;
+                            }
+                            throw $error;
+                        }
+                    }
+                    $this->request(
+                        '/workflow/tasks/' . rawurlencode($workflowId) . '/' . rawurlencode($task['id']) . '/skipped',
+                        'PATCH',
+                        (object)[]
+                    );
+                    return true;
+                }
+
                 $created = $workflow;
-                if (!$isRetry) {
+                if (!$isRetry && !$isAssigned) {
                     try {
                         $created = $this->request(
                             '/workflow/tasks/' . rawurlencode($workflowId) . '/' . rawurlencode($task['id']),
@@ -482,6 +506,45 @@ final class WorkflowWorker
         return false;
     }
 
+    private function taskAvailability(string $taskId, object $taskStates): string
+    {
+        $incoming = $this->flowchart['incomingEdges'][$taskId] ?? [];
+        $activePredecessors = 0;
+        foreach ($incoming as $edge) {
+            $predecessor = $taskStates->{$edge['from']} ?? null;
+            $state = $predecessor->state ?? null;
+            if ($state === 'skipped') {
+                continue;
+            }
+            if ($state !== 'finished') {
+                return 'blocked';
+            }
+            $sourceIsDecision = false;
+            foreach ($this->flowchart['nodes'] as $node) {
+                if ($node['id'] === $edge['from']) {
+                    $sourceIsDecision = $node['isDecision'];
+                    break;
+                }
+            }
+            if ($sourceIsDecision && $edge['label'] !== null &&
+                ($predecessor->conditionResult ?? null) !== $edge['label']) {
+                continue;
+            }
+            $activePredecessors++;
+        }
+        return $incoming === [] || $activePredecessors > 0 ? 'ready' : 'skipped';
+    }
+
+    private function isWorkflowComplete(object $taskStates): bool
+    {
+        foreach ($this->flowchart['tasks'] as $task) {
+            if (!in_array($taskStates->{$task['id']}->state ?? null, ['finished', 'skipped'], true)) {
+                return false;
+            }
+        }
+        return $this->taskAvailability('END', $taskStates) === 'ready';
+    }
+
     private function executeTask(string $workflowId, array $task, object $workflow): void
     {
         try {
@@ -492,6 +555,27 @@ final class WorkflowWorker
             $result = json_decode($returned, false, 512, JSON_THROW_ON_ERROR);
             if (!is_object($result) || !in_array($result->state ?? null, ['finished', 'error'], true)) {
                 throw new UnexpectedValueException('Task result must include state "finished" or "error"');
+            }
+            if (property_exists($result, 'conditionResult') && !is_string($result->conditionResult)) {
+                throw new UnexpectedValueException('conditionResult must be a string');
+            }
+            if ($task['isDecision'] && $result->state === 'finished' && !is_string($result->conditionResult ?? null)) {
+                throw new UnexpectedValueException('Decision tasks must return a string conditionResult');
+            }
+            if ($task['isDecision'] && $result->state === 'finished') {
+                $outgoing = array_values(array_filter(
+                    $this->flowchart['edges'],
+                    static fn(array $edge): bool => $edge['from'] === $task['id']
+                ));
+                $labeled = array_values(array_filter($outgoing, static fn(array $edge): bool => $edge['label'] !== null));
+                $hasDefault = count(array_filter($outgoing, static fn(array $edge): bool => $edge['label'] === null)) > 0;
+                $matches = count(array_filter(
+                    $labeled,
+                    static fn(array $edge): bool => $edge['label'] === $result->conditionResult
+                )) > 0;
+                if ($labeled !== [] && !$matches && !$hasDefault) {
+                    throw new UnexpectedValueException('conditionResult does not match an outgoing decision label');
+                }
             }
             $payload = property_exists($result, 'payload') ? $result->payload : (object)[];
             json_encode($payload, JSON_THROW_ON_ERROR);
@@ -510,6 +594,9 @@ final class WorkflowWorker
         }
 
         $taskResultBody = ['payload' => $result->payload];
+        if (property_exists($result, 'conditionResult')) {
+            $taskResultBody['conditionResult'] = $result->conditionResult;
+        }
         foreach (['filterValue1', 'filterValue2', 'filterValue3', 'filterValue4'] as $name) {
             if (property_exists($result, $name)) {
                 $taskResultBody[$name] = $result->{$name};
@@ -527,21 +614,7 @@ final class WorkflowWorker
         }
 
         $taskStates = $updated->workflowState ?? (object)[];
-        $allFinished = true;
-        foreach ($this->flowchart['tasks'] as $candidate) {
-            if (($taskStates->{$candidate['id']}->state ?? null) !== 'finished') {
-                $allFinished = false;
-                break;
-            }
-        }
-        $endReady = true;
-        foreach ($this->flowchart['predecessors']['END'] as $id) {
-            if (($taskStates->{$id}->state ?? null) !== 'finished') {
-                $endReady = false;
-                break;
-            }
-        }
-        if ($allFinished && $endReady) {
+        if ($this->isWorkflowComplete($taskStates)) {
             $this->request('/workflow/state/' . rawurlencode($workflowId) . '/finished', 'PATCH');
         }
     }
