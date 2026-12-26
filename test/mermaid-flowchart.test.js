@@ -46,6 +46,7 @@ test("parses the documented simple-order Mermaid source", () => {
   const flowchart = parseMermaidFlowchart(definition);
 
   assert.deepEqual(flowchart.tasks.map(task => task.id), [
+    "logStart",
     "loadData",
     "createOrder",
     "determineDocType",
@@ -54,7 +55,12 @@ test("parses the documented simple-order Mermaid source", () => {
     "createOrderTxt",
     "logFinished"
   ]);
-  assert.deepEqual(flowchart.predecessors.get("logFinished"), ["createOrderPdf", "createOrderXml", "createOrderTxt"]);
+  assert.deepEqual(flowchart.predecessors.get("logFinished"), [
+    "logStart",
+    "createOrderPdf",
+    "createOrderXml",
+    "createOrderTxt"
+  ]);
 });
 
 test("identifies diamond decisions and preserves outgoing edge labels", () => {
