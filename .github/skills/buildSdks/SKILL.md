@@ -64,6 +64,8 @@ Main tasks:
       - Sets "state" to "error" and "payload" to `{"errorMessage": <string>}`
 7. Go to 1.
 
+- A task in state "retry" is eligible to run again when its predecessors are finished. Setting a task to "retry" from "error" reactivates its workflow.
+
 ### Signature of task functions/methods
 ```
 /**

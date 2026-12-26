@@ -412,7 +412,12 @@ final class WorkflowWorker
             }
 
             foreach ($this->flowchart['tasks'] as $task) {
-                if (property_exists($taskStates, $task['id'])) {
+                $hasExistingTask = property_exists($taskStates, $task['id']);
+                $existingTaskState = $hasExistingTask
+                    ? ($taskStates->{$task['id']}->state ?? null)
+                    : null;
+                $isRetry = $existingTaskState === 'retry';
+                if ($hasExistingTask && !$isRetry) {
                     continue;
                 }
                 $ready = true;
@@ -426,17 +431,20 @@ final class WorkflowWorker
                     continue;
                 }
 
-                try {
-                    $created = $this->request(
-                        '/workflow/tasks/' . rawurlencode($workflowId) . '/' . rawurlencode($task['id']),
-                        'POST',
-                        ['payload' => $task['payload']]
-                    );
-                } catch (WorkflowApiException $error) {
-                    if ($error->statusCode === 409) {
-                        continue;
+                $created = $workflow;
+                if (!$isRetry) {
+                    try {
+                        $created = $this->request(
+                            '/workflow/tasks/' . rawurlencode($workflowId) . '/' . rawurlencode($task['id']),
+                            'POST',
+                            ['payload' => $task['payload']]
+                        );
+                    } catch (WorkflowApiException $error) {
+                        if ($error->statusCode === 409) {
+                            continue;
+                        }
+                        throw $error;
                     }
-                    throw $error;
                 }
 
                 if ($workflow->state === 'idle') {

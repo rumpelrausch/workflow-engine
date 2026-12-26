@@ -191,6 +191,54 @@ test("worker creates, runs, and finishes an eligible task", async () => {
   assert.ok(calls.every(call => call.authorization === "Bearer test-token"));
 });
 
+test("worker re-runs graph-ready tasks marked for retry without creating duplicates", async () => {
+  const workflow = {
+    id: 7,
+    typeName: "sample",
+    typeVersion: 1,
+    state: "running",
+    workflowState: {
+      first: { state: "retry", updateDate: 1, payload: { attempt: 1 } }
+    }
+  };
+  const calls = [];
+  const worker = new WorkflowWorker({
+    apiUrl: "http://workflow.test",
+    token: "test-token",
+    fetchImpl: async (url, options) => {
+      const path = new URL(url).pathname;
+      calls.push({ path, method: options.method });
+      if (path.startsWith("/workflowList/")) {
+        return new Response(JSON.stringify([workflow]), { status: 200 });
+      }
+      if (path === "/workflow/tasks/7/first/running" && options.method === "PATCH") {
+        workflow.workflowState.first.state = "running";
+        return new Response(JSON.stringify(workflow), { status: 200 });
+      }
+      if (path === "/workflow/tasks/7/first/finished" && options.method === "PATCH") {
+        workflow.workflowState.first.state = "finished";
+        workflow.workflowState.first.payload = JSON.parse(options.body).payload;
+        return new Response(JSON.stringify(workflow), { status: 200 });
+      }
+      throw new Error(`Unexpected request ${options.method} ${path}`);
+    }
+  });
+  worker.initializeWithMermaid("sample", 1, "flowchart TD\n  first --> END");
+  worker.assignMethod("first", workflowJson => {
+    const state = JSON.parse(workflowJson);
+    assert.equal(state.workflowState.first.state, "running");
+    assert.deepEqual(state.workflowState.first.payload, { attempt: 1 });
+    return JSON.stringify({ state: "finished", payload: { attempt: 2 } });
+  });
+  worker.setOneShot(true);
+
+  await worker.run();
+
+  assert.equal(workflow.workflowState.first.state, "finished");
+  assert.deepEqual(workflow.workflowState.first.payload, { attempt: 2 });
+  assert.equal(calls.some(call => call.method === "POST"), false);
+});
+
 test("initializes a worker from the workflow-definition API", async () => {
   let requestedUrl;
   const worker = new WorkflowWorker({

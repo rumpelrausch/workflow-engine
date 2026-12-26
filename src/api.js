@@ -234,6 +234,7 @@ const openapiSpec = {
     "/workflow/tasks/{workflowId}/{taskName}/{state}": {
       patch: {
         summary: "Update a task",
+        description: "Task states are running, finished, error, or retry. Retry is allowed from error and reactivates the workflow; running is allowed from assigned, retry, or running.",
         requestBody: {
           content: {
             "application/json": {
@@ -541,7 +542,7 @@ app.patch("/workflow/tasks/:workflowId/:taskName/:state", async (req, res, next)
   try {
     await connection.beginTransaction();
     const [workflowRows] = await connection.execute(
-      "SELECT id FROM workflow_instances WHERE id = ?",
+      "SELECT id FROM workflow_instances WHERE id = ? FOR UPDATE",
       [req.params.workflowId]
     );
     if (!workflowRows.length) {
@@ -556,12 +557,13 @@ app.patch("/workflow/tasks/:workflowId/:taskName/:state", async (req, res, next)
       await connection.rollback();
       return res.status(404).json({ error: "task not found" });
     }
-    if (!["running", "finished", "error"].includes(req.params.state)) {
+    if (!["running", "finished", "error", "retry"].includes(req.params.state)) {
       await connection.rollback();
       return res.status(428).json({ error: "invalid task state" });
     }
     const current = taskRows[0].state;
-    if ((req.params.state === "running" && !["assigned", "running"].includes(current)) ||
+    if ((req.params.state === "running" && !["assigned", "running", "retry"].includes(current)) ||
+        (req.params.state === "retry" && !["error", "retry"].includes(current)) ||
         (["finished", "error"].includes(req.params.state) && !["running", req.params.state].includes(current))) {
       await connection.rollback();
       return res.status(422).json({ error: "task state prerequisite failed" });
@@ -590,6 +592,9 @@ app.patch("/workflow/tasks/:workflowId/:taskName/:state", async (req, res, next)
     );
     const instanceAssignments = filterFields.map(({ column }) => `${column} = ?`);
     const instanceValues = filterFields.map(({ value }) => value);
+    if (req.params.state === "retry") {
+      instanceAssignments.push("state = 'running'");
+    }
     instanceAssignments.push("update_date = ?");
     instanceValues.push(timestamp, req.params.workflowId);
     await connection.execute(

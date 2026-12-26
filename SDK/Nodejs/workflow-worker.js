@@ -157,20 +157,24 @@ class WorkflowWorker {
       }
 
       const available = this.flowchart.tasks.filter(task =>
-        !Object.prototype.hasOwnProperty.call(taskStates, task.id) &&
+        (!Object.prototype.hasOwnProperty.call(taskStates, task.id) ||
+          taskStates[task.id]?.state === "retry") &&
         this.flowchart.predecessors.get(task.id).every(id => taskStates[id]?.state === "finished")
       );
 
       for (const task of available) {
-        let created;
-        try {
-          created = await this.#request(
-            `/workflow/tasks/${encodeURIComponent(workflow.id)}/${encodeURIComponent(task.id)}`,
-            { method: "POST", body: { payload: task.payload } }
-          );
-        } catch (error) {
-          if (error instanceof WorkflowApiError && error.status === 409) continue;
-          throw error;
+        const isRetry = taskStates[task.id]?.state === "retry";
+        let created = workflow;
+        if (!isRetry) {
+          try {
+            created = await this.#request(
+              `/workflow/tasks/${encodeURIComponent(workflow.id)}/${encodeURIComponent(task.id)}`,
+              { method: "POST", body: { payload: task.payload } }
+            );
+          } catch (error) {
+            if (error instanceof WorkflowApiError && error.status === 409) continue;
+            throw error;
+          }
         }
 
         if (workflow.state === "idle") {

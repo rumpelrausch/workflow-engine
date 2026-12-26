@@ -53,7 +53,7 @@ Main tasks:
     "payload": {}  // JSON supplied during creation; defaults to {} if omitted
     "workflowState": {
       <string>: { // unique task id, entirely defined by workers, not in this service
-        "state": <string>, // "assigned", "running", "finished", "error"
+        "state": <string>, // "assigned", "running", "finished", "error", "retry"
         "updateDate": <integer>, // utc unix timestamp
         "payload": {}  // optional values defined by workers
       }
