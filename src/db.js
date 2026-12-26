@@ -18,10 +18,35 @@ async function initialize() {
       type_name VARCHAR(255) NOT NULL,
       type_version INT NOT NULL,
       definition LONGTEXT NOT NULL,
-      update_date BIGINT NOT NULL,
+      update_date TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
       PRIMARY KEY (type_name, type_version)
     )
   `);
+  const [templateColumns] = await pool.execute(
+    `SELECT COLUMN_NAME, DATA_TYPE FROM information_schema.COLUMNS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'workflow_templates'`
+  );
+  const updateDateColumn = templateColumns.find(column => column.COLUMN_NAME === "update_date");
+  if (updateDateColumn && ["bigint", "int", "integer"].includes(updateDateColumn.DATA_TYPE.toLowerCase())) {
+    const hasTemporaryDate = templateColumns.some(column => column.COLUMN_NAME === "update_date_timestamp");
+    if (!hasTemporaryDate) {
+      await pool.execute(
+        "ALTER TABLE workflow_templates ADD COLUMN update_date_timestamp TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"
+      );
+    }
+    await pool.execute(
+      "UPDATE workflow_templates SET update_date_timestamp = FROM_UNIXTIME(update_date)"
+    );
+    await pool.execute(`
+      ALTER TABLE workflow_templates
+        DROP COLUMN update_date,
+        CHANGE COLUMN update_date_timestamp update_date
+          TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+    `);
+  } else if (updateDateColumn && !["timestamp", "datetime"].includes(updateDateColumn.DATA_TYPE.toLowerCase())) {
+    throw new Error(`Unsupported workflow_templates.update_date type: ${updateDateColumn.DATA_TYPE}`);
+  }
+
   await pool.execute(`
     CREATE TABLE IF NOT EXISTS workflow_instances (
       id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,

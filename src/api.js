@@ -261,10 +261,10 @@ async function saveTemplate(req, res, next) {
   }
   try {
     await pool.execute(
-      `INSERT INTO workflow_templates (type_name, type_version, definition, update_date)
-       VALUES (?, ?, ?, ?)
-       ON DUPLICATE KEY UPDATE definition = VALUES(definition), update_date = VALUES(update_date)`,
-      [typeName, Number(typeVersion), definition, nowSeconds()]
+      `INSERT INTO workflow_templates (type_name, type_version, definition)
+       VALUES (?, ?, ?)
+       ON DUPLICATE KEY UPDATE definition = VALUES(definition)`,
+      [typeName, Number(typeVersion), definition]
     );
     res.status(200).json({
       typeName,
