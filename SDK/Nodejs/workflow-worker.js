@@ -41,6 +41,8 @@ class WorkflowWorker {
     this.methods = new Map();
     this.stopped = false;
     this.running = false;
+    this.oneShot = false;
+    this.processedTasks = 0;
   }
 
   async initializeFromApi(typeName, typeVersion) {
@@ -87,6 +89,12 @@ class WorkflowWorker {
     this.stopped = true;
   }
 
+  setOneShot(enabled) {
+    if (typeof enabled !== "boolean") throw new TypeError("one-shot mode must be a boolean");
+    this.oneShot = enabled;
+    return this;
+  }
+
   async run({ signal } = {}) {
     if (!this.flowchart) throw new Error("Initialize a workflow before running");
     if (!this.isComplete()) {
@@ -102,11 +110,13 @@ class WorkflowWorker {
     try {
       while (!this.stopped && !signal?.aborted) {
         let didWork = false;
+        const processedBeforeCycle = this.processedTasks;
         try {
           didWork = await this.runCycle();
         } catch (error) {
           this.onError(error);
         }
+        if (this.oneShot && this.processedTasks > processedBeforeCycle) break;
         if (!didWork && !this.stopped && !signal?.aborted) {
           await this.sleep(signal);
         }
@@ -194,6 +204,7 @@ class WorkflowWorker {
       `/workflow/tasks/${encodeURIComponent(workflowId)}/${encodeURIComponent(task.id)}/${result.state}`,
       { method: "PATCH", body: { payload: result.payload } }
     );
+    this.processedTasks++;
     if (result.state === "error") {
       await this.request(`/workflow/state/${encodeURIComponent(workflowId)}/error`, { method: "PATCH" });
       return;

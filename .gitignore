@@ -1,6 +1,7 @@
 # Local environment secrets
 .env
 !.env.example
+!examples/simpleOrder/nodejs/.env
 
 # Node.js dependencies and generated files
 node_modules/

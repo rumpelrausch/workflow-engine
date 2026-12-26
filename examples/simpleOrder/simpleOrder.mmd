@@ -1,0 +1,7 @@
+graph TD
+	loadData --> createOrder
+    loadData --> logInit
+    createOrder --> createOrderPdf
+    logInit --> logFinished
+    createOrderPdf --> logFinished
+    logFinished --> END

@@ -16,7 +16,6 @@ Main tasks:
 ### Workflow definition
 - A workflow is defined by a single Mermaid flowchart text.
 - Each node id equates to a task id.
-- Each node may contain arbitrary JSON.
 - A workflow definition MUST contain a last node named "END".
   - The "END" node does not translate into a task.
 
@@ -45,6 +44,8 @@ Main tasks:
     Checks whether all Mermaid nodes are assigned to functions/methods.
   - run()
     Starts worker duty cycle.
+  - setOneShot(bool)
+    Process exits after processing of one task.
 
 ### Worker duty cycle
 1. Get  alist of workflows with states "idle" or "running".

@@ -2,43 +2,13 @@
 
 const EDGE_OPERATORS = ["-.->", "==>", "-->", "---"];
 
-function payloadFromLabel(label, id) {
-  if (!label.present || label.value.trim() === "") return {};
-
-  const text = label.value.trim();
-  const decodeEntities = value => value
-    .replace(/#quot;|&quot;/gi, "\"")
-    .replace(/#amp;|&amp;/gi, "&");
-  try {
-    const parsed = JSON.parse(text);
-    if (typeof parsed === "string") {
-      const decoded = decodeEntities(parsed);
-      if (/^\s*[\[{]/.test(decoded)) {
-        try { return JSON.parse(decoded); } catch { return decoded; }
-      }
-      return decoded;
-    }
-    return parsed;
-  } catch (error) {
-    const decoded = decodeEntities(text);
-    try {
-      return JSON.parse(decoded);
-    } catch (decodedError) {
-      if (/^(?:[\[{"-]|\d|true(?:\s|$)|false(?:\s|$)|null(?:\s|$))/.test(decoded)) {
-        throw new Error(`Invalid JSON label for Mermaid node "${id}": ${decodedError.message}`);
-      }
-      return decoded;
-    }
-  }
-}
-
 function parseNode(source, lineNumber) {
   const match = /^([A-Za-z0-9_][A-Za-z0-9_-]*)(.*)$/.exec(source.trim());
   if (!match) throw new Error(`Invalid node declaration on line ${lineNumber}`);
 
   const id = match[1];
   const rest = match[2].trim();
-  if (!rest) return { id, payload: {}, hasPayload: false };
+  if (!rest) return { id, payload: {} };
 
   let content;
   if (rest.startsWith("((") && rest.endsWith("))")) {
@@ -61,7 +31,7 @@ function parseNode(source, lineNumber) {
     }
     content = rest.slice(1, -1);
   }
-  return { id, payload: payloadFromLabel({ present: true, value: content }, id), hasPayload: true };
+  return { id, payload: {} };
 }
 
 function splitEdge(line, lineNumber) {
@@ -127,13 +97,6 @@ function parseMermaidFlowchart(text) {
     if (!existing) {
       nodesById.set(node.id, node);
       return node.id;
-    }
-    if (node.hasPayload) {
-      if (existing.hasPayload && JSON.stringify(existing.payload) !== JSON.stringify(node.payload)) {
-        throw new Error(`Conflicting labels for Mermaid node "${node.id}"`);
-      }
-      existing.payload = node.payload;
-      existing.hasPayload = true;
     }
     return node.id;
   };

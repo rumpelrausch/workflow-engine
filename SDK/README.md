@@ -6,12 +6,16 @@ The SDKs are in `Nodejs/` and `PHP8/`. Each worker is configured for one workflo
 
 Definitions use a directed Mermaid flowchart with one node or edge per line. A node ID is its task ID; `END` is required, must be a sink, and is not a task. Every task node must have a path to `END`, and cycles are rejected. All branches are executed; a node with multiple predecessors waits until they have all finished.
 
-Node labels are optional JSON task payloads. Unlabeled nodes use `{}`. Simple unquoted labels are treated as string payloads. For example:
+Node labels are only for display; the SDK starts tasks with an empty payload. The simple-order workflow uses [`examples/simpleOrder/simpleOrder.mmd`](../examples/simpleOrder/simpleOrder.mmd) as its definition:
 
 ```mermaid
-flowchart TD
-    validate["{#quot;required#quot;: true}"] --> save["{#quot;table#quot;: #quot;documents#quot;}"]
-    save --> END
+graph TD
+    loadData --> createOrder
+    loadData --> logInit
+    createOrder --> createOrderPdf
+    logInit --> logFinished
+    createOrderPdf --> logFinished
+    logFinished --> END
 ```
 
 The current parser supports `flowchart`/`graph` directions, common node shapes, and `-->`, `---`, `==>`, and `-.->` edges (optionally labeled with `|text|`). Put each edge on its own line.
@@ -32,7 +36,7 @@ worker.assignMethod("validate", async workflowStateJson => {
   const workflow = JSON.parse(workflowStateJson);
   return JSON.stringify({
     state: "finished",
-    payload: { valid: true, input: workflow.workflowState.validate.payload }
+    payload: { valid: true, workflowId: workflow.id }
   });
 });
 worker.assignMethod("save", async () => JSON.stringify({
@@ -44,7 +48,7 @@ if (!worker.isComplete()) throw new Error("Worker has missing task assignments")
 await worker.run();
 ```
 
-Use `initializeWithMermaid(typeName, typeVersion, text)` for an embedded definition. A task method receives the complete workflow JSON string and must return a JSON string containing `state` (`finished` or `error`) and optional `payload`. Thrown errors are recorded as task errors with an `errorMessage`. `run({ signal })` can be stopped with an `AbortSignal`, or by calling `stop()`.
+Use `initializeWithMermaid(typeName, typeVersion, text)` for an embedded definition. A task method receives the complete workflow JSON string and must return a JSON string containing `state` (`finished` or `error`) and optional `payload`. Thrown errors are recorded as task errors with an `errorMessage`. Call `setOneShot(true)` to return from `run()` after one task result has been persisted. `run({ signal })` can also be stopped with an `AbortSignal` or by calling `stop()`.
 
 ## PHP 8
 
@@ -76,7 +80,7 @@ if (!$worker->isComplete()) {
 $worker->run();
 ```
 
-Use `initializeWithMermaid(typeName, typeVersion, text)` for a local definition. Call `stop()` to end the polling loop.
+Use `initializeWithMermaid(typeName, typeVersion, text)` for a local definition. Call `setOneShot(true)` to return after one task is processed, or `stop()` to end the polling loop.
 
 ## Duty cycle
 

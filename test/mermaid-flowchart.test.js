@@ -1,27 +1,21 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
 const { parseMermaidFlowchart } = require("../SDK/Nodejs/mermaid-flowchart");
 const { WorkflowWorker } = require("../SDK/Nodejs/workflow-worker");
+const { createWorker } = require("../examples/simpleOrder/nodejs/worker");
 
-test("parses task payloads, dependencies, and excludes END from tasks", () => {
+test("parses task nodes and dependencies, and excludes END", () => {
   const flowchart = parseMermaidFlowchart(`
     flowchart TD
-    validate[{"required": true}] --> save[{"table": "documents"}]
+    validate --> save
     save --> END
   `);
 
   assert.deepEqual(flowchart.tasks.map(task => task.id), ["validate", "save"]);
-  assert.deepEqual(flowchart.tasks[0].payload, { required: true });
-  assert.deepEqual(flowchart.tasks[1].payload, { table: "documents" });
+  assert.deepEqual(flowchart.tasks[0].payload, {});
+  assert.deepEqual(flowchart.tasks[1].payload, {});
   assert.deepEqual(flowchart.predecessors.get("save"), ["validate"]);
-});
-
-test("decodes Mermaid quote entities in JSON node labels", () => {
-  const flowchart = parseMermaidFlowchart(
-    'flowchart TD\n  validate["{#quot;required#quot;: true}"] --> END'
-  );
-
-  assert.deepEqual(flowchart.tasks[0].payload, { required: true });
 });
 
 test("accepts parallel branches and validates their join prerequisites", () => {
@@ -35,6 +29,31 @@ test("accepts parallel branches and validates their join prerequisites", () => {
 
   assert.deepEqual(flowchart.predecessors.get("END"), ["left", "right"]);
   assert.deepEqual(flowchart.tasks.map(task => task.id), ["start", "left", "right"]);
+});
+
+test("parses the documented simple-order Mermaid source", () => {
+  const definition = fs.readFileSync("examples/simpleOrder/simpleOrder.mmd", "utf8");
+  const flowchart = parseMermaidFlowchart(definition);
+
+  assert.deepEqual(flowchart.tasks.map(task => task.id), [
+    "loadData",
+    "createOrder",
+    "logInit",
+    "createOrderPdf",
+    "logFinished"
+  ]);
+  assert.deepEqual(flowchart.predecessors.get("logFinished"), ["logInit", "createOrderPdf"]);
+});
+
+test("simpleOrder example loads its Mermaid file and assigns every task", () => {
+  const worker = createWorker({
+    apiUrl: "http://workflow.test",
+    token: "test-token"
+  });
+
+  assert.equal(worker.typeName, "simpleOrder");
+  assert.equal(worker.typeVersion, 1);
+  assert.equal(worker.isComplete(), true);
 });
 
 test("rejects missing END nodes, cycles, and task nodes without an END path", () => {
@@ -65,7 +84,7 @@ test("worker creates, runs, and finishes an eligible task", async () => {
       return new Response(JSON.stringify([workflow]), { status: 200 });
     }
     if (path === "/workflow/tasks/7/first" && options.method === "POST") {
-      workflow.workflowState.first = { state: "assigned", updateDate: 1, payload: { count: 2 } };
+      workflow.workflowState.first = { state: "assigned", updateDate: 1, payload: {} };
       return new Response(JSON.stringify(workflow), { status: 200 });
     }
     if (path === "/workflow/tasks/7/first/running" && options.method === "PATCH") {
@@ -92,19 +111,22 @@ test("worker creates, runs, and finishes an eligible task", async () => {
     token: "test-token",
     fetchImpl
   });
-  worker.initializeWithMermaid("sample", 1, "flowchart TD\n  first[{\"count\":2}] --> END");
+  worker.initializeWithMermaid("sample", 1, "flowchart TD\n  first --> END");
   worker.assignMethod("first", workflowJson => {
     const state = JSON.parse(workflowJson);
     assert.equal(state.state, "running");
     assert.equal(state.workflowState.first.state, "running");
-    assert.deepEqual(state.workflowState.first.payload, { count: 2 });
+    assert.deepEqual(state.workflowState.first.payload, {});
     return JSON.stringify({ state: "finished", payload: { result: "ok" } });
   });
 
   assert.equal(worker.isComplete(), true);
-  assert.equal(await worker.runCycle(), true);
+  worker.setOneShot(true);
+  await worker.run();
   assert.equal(workflow.state, "finished");
   assert.equal(workflow.workflowState.first.state, "finished");
+  assert.equal(worker.processedTasks, 1);
+  assert.equal(calls.filter(call => call.path.startsWith("/workflowList/")).length, 1);
   assert.ok(calls.every(call => call.authorization === "Bearer test-token"));
 });
 

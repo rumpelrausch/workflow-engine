@@ -46,15 +46,7 @@ Templates are the initial empty definition registry. They are identified by `typ
 - `POST|PUT|PATCH /workflowDefinition/{typeName}/{typeVersion}`
 - `DELETE /workflowDefinition/{typeName}/{typeVersion}`
 
-Create or replace a template:
-
-```json
-{
-  "typeName": "document-review",
-  "typeVersion": 1,
-  "definition": "flowchart TD\n  approve --> END"
-}
-```
+The template `definition` is Mermaid flowchart text. Use the contents of [`examples/simpleOrder/simpleOrder.mmd`](examples/simpleOrder/simpleOrder.mmd) as the source for a simple workflow definition.
 
 Creating a workflow instance does not require a template to exist.
 

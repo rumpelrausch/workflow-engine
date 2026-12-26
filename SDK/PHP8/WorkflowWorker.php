@@ -13,6 +13,8 @@ final class WorkflowWorker
     private ?int $typeVersion = null;
     private array $methods = [];
     private bool $stopped = false;
+    private bool $oneShot = false;
+    private int $processedTasks = 0;
 
     public function __construct(
         string $apiUrl,
@@ -95,6 +97,12 @@ final class WorkflowWorker
         $this->stopped = true;
     }
 
+    public function setOneShot(bool $enabled): self
+    {
+        $this->oneShot = $enabled;
+        return $this;
+    }
+
     public function run(): void
     {
         if ($this->flowchart === null) {
@@ -112,11 +120,15 @@ final class WorkflowWorker
 
         $this->stopped = false;
         while (!$this->stopped) {
+            $processedBeforeCycle = $this->processedTasks;
             try {
                 $didWork = $this->runCycle();
             } catch (Throwable $error) {
                 ($this->onError)($error);
                 $didWork = false;
+            }
+            if ($this->oneShot && $this->processedTasks > $processedBeforeCycle) {
+                break;
             }
             if (!$didWork && !$this->stopped) {
                 usleep($this->pollIntervalMs * 1000);
@@ -244,15 +256,6 @@ final class WorkflowWorker
         $id = $node['id'];
         if (!array_key_exists($id, $nodes)) {
             $nodes[$id] = $node;
-            return $id;
-        }
-        if ($node['hasPayload']) {
-            if ($nodes[$id]['hasPayload'] &&
-                json_encode($nodes[$id]['payload'], JSON_THROW_ON_ERROR) !== json_encode($node['payload'], JSON_THROW_ON_ERROR)) {
-                throw new InvalidArgumentException("Conflicting labels for Mermaid node \"$id\"");
-            }
-            $nodes[$id]['payload'] = $node['payload'];
-            $nodes[$id]['hasPayload'] = true;
         }
         return $id;
     }
@@ -265,7 +268,7 @@ final class WorkflowWorker
         $id = $match[1];
         $rest = trim($match[2]);
         if ($rest === '') {
-            return ['id' => $id, 'payload' => (object)[], 'hasPayload' => false];
+            return ['id' => $id, 'payload' => (object)[]];
         }
 
         if (str_starts_with($rest, '((') && str_ends_with($rest, '))')) {
@@ -291,47 +294,8 @@ final class WorkflowWorker
 
         return [
             'id' => $id,
-            'payload' => $this->parsePayloadLabel($label, $id),
-            'hasPayload' => true
+            'payload' => (object)[]
         ];
-    }
-
-    private function parsePayloadLabel(string $label, string $id)
-    {
-        $text = trim($label);
-        if ($text === '') {
-            return (object)[];
-        }
-        $decodeEntities = static fn(string $value): string => str_ireplace(
-            ['#quot;', '&quot;', '#amp;', '&amp;'],
-            ['"', '"', '&', '&'],
-            $value
-        );
-        try {
-            $value = json_decode($text, false, 512, JSON_THROW_ON_ERROR);
-            if (is_string($value)) {
-                $decoded = $decodeEntities($value);
-                if (!preg_match('/^\s*[\[{]/', $decoded)) {
-                    return $decoded;
-                }
-                try {
-                    return json_decode($decoded, false, 512, JSON_THROW_ON_ERROR);
-                } catch (JsonException) {
-                    return $decoded;
-                }
-            }
-            return $value;
-        } catch (JsonException $error) {
-            $decoded = $decodeEntities($text);
-            try {
-                return json_decode($decoded, false, 512, JSON_THROW_ON_ERROR);
-            } catch (JsonException $decodedError) {
-                if (preg_match('/^(?:[\[{"-]|\d|true(?:\s|$)|false(?:\s|$)|null(?:\s|$))/', $decoded)) {
-                    throw new InvalidArgumentException("Invalid JSON label for Mermaid node \"$id\": " . $decodedError->getMessage());
-                }
-                return $decoded;
-            }
-        }
     }
 
     private function splitEdge(string $line, int $lineNumber): ?array
@@ -515,6 +479,7 @@ final class WorkflowWorker
             'PATCH',
             ['payload' => $result->payload]
         );
+        $this->processedTasks++;
         if ($result->state === 'error') {
             $this->request('/workflow/state/' . rawurlencode($workflowId) . '/error', 'PATCH');
             return;
