@@ -20,6 +20,22 @@ graph TD
 
 The current parser supports `flowchart`/`graph` directions, common node shapes, and `-->`, `---`, `==>`, and `-.->` edges (optionally labeled with `|text|`). Put each edge on its own line.
 
+## Public SDK methods
+
+| Method | Node.js | PHP 8 | Purpose |
+| --- | --- | --- | --- |
+| Construct | `new WorkflowWorker(options)` | `new WorkflowWorker(apiUrl, token, pollIntervalMs = 1000, maxEntries = 100, onError = null)` | Configure API access, poll interval, workflow-list limit, and optional error callback. Node.js options are `apiUrl`, `token`, `pollIntervalMs`, `maxEntries`, `fetchImpl`, and `onError`. |
+| `initializeFromApi(typeName, typeVersion)` | async; must be awaited | direct | Load and validate the type's Mermaid definition from the API. |
+| `initializeWithMermaid(typeName, typeVersion, mermaidText)` | direct | direct | Validate and initialize from Mermaid text. |
+| `assignMethod(taskId, functionOrCallable)` | direct | direct | Assign an implementation to a non-`END` task node. |
+| `isComplete()` | direct | direct | Return whether every task node has an assigned implementation. |
+| `setOneShot(enabled)` | direct | direct | When `true`, return from `run()` after one task result is persisted. |
+| `run()` | async; accepts optional `{ signal }` | blocking | Start polling and executing workflows. Node.js resolves on abort, `stop()`, or one-shot completion. PHP returns on `stop()` or one-shot completion. |
+| `stop()` | direct | direct | Request the polling loop to stop after its current operation. |
+
+Initialization, assignment, and `setOneShot` return the worker instance for chaining. Node.js exports `WorkflowApiError` with a `status` property; PHP exposes `WorkflowApiException` with `statusCode`.
+Since `initializeFromApi()` performs an HTTP request, await its promise before calling `assignMethod()`.
+
 ## Node.js
 
 ```js

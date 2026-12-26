@@ -16,18 +16,26 @@ function completed(payload = {}, additionalParams = {}) {
   return JSON.stringify({ state: "finished", payload, ...additionalParams });
 }
 
-function createWorker(config = {}) {
+async function createWorker(config = {}) {
   const typeName = config.typeName || process.env.WORKFLOW_TYPE_NAME;
   const typeVersion = Number(config.typeVersion ?? process.env.WORKFLOW_TYPE_VERSION);
-  const definition = fs.readFileSync(definitionPath, "utf8");
   const worker = new WorkflowWorker({
     apiUrl: config.apiUrl || process.env.WORKFLOW_API_URL,
     token: config.token || process.env.BEARER_TOKEN,
     pollIntervalMs: Number(config.pollIntervalMs ?? process.env.WORKFLOW_POLL_INTERVAL_MS),
-    maxEntries: Number(config.maxEntries ?? process.env.WORKFLOW_MAX_ENTRIES)
+    maxEntries: Number(config.maxEntries ?? process.env.WORKFLOW_MAX_ENTRIES),
+    fetchImpl: config.fetchImpl
   });
 
-  worker.initializeWithMermaid(typeName, typeVersion, definition);
+  const definitionSource = config.definitionSource || process.env.WORKFLOW_DEFINITION_SOURCE || "file";
+  if (definitionSource === "api") {
+    await worker.initializeFromApi(typeName, typeVersion);
+  } else if (definitionSource === "file") {
+    const definition = fs.readFileSync(definitionPath, "utf8");
+    worker.initializeWithMermaid(typeName, typeVersion, definition);
+  } else {
+    throw new Error('WORKFLOW_DEFINITION_SOURCE must be "file" or "api"');
+  }
   worker.setOneShot(true);
   worker.assignMethod("loadData", async workflowStateJson => {
     console.log("loadData", workflowStateJson);
@@ -78,7 +86,7 @@ function createWorker(config = {}) {
 }
 
 async function main() {
-  const worker = createWorker();
+  const worker = await createWorker();
   const controller = new AbortController();
   process.once("SIGINT", () => controller.abort());
   process.once("SIGTERM", () => controller.abort());

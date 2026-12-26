@@ -46,8 +46,8 @@ class WorkflowWorker {
   }
 
   async initializeFromApi(typeName, typeVersion) {
-    this.validateWorkflowType(typeName, typeVersion);
-    const definition = await this.request(
+    this.#validateWorkflowType(typeName, typeVersion);
+    const definition = await this.#request(
       `/workflowDefinition/${encodeURIComponent(typeName)}/${encodeURIComponent(typeVersion)}`
     );
     if (!definition || typeof definition.definition !== "string") {
@@ -57,7 +57,7 @@ class WorkflowWorker {
   }
 
   initializeWithMermaid(typeName, typeVersion, mermaidText) {
-    this.validateWorkflowType(typeName, typeVersion);
+    this.#validateWorkflowType(typeName, typeVersion);
     const flowchart = parseMermaidFlowchart(mermaidText);
     this.typeName = typeName;
     this.typeVersion = typeVersion;
@@ -66,13 +66,15 @@ class WorkflowWorker {
     return this;
   }
 
-  validateWorkflowType(typeName, typeVersion) {
+  #validateWorkflowType(typeName, typeVersion) {
     if (typeof typeName !== "string" || !typeName) throw new TypeError("typeName must be a non-empty string");
     if (!Number.isInteger(typeVersion)) throw new TypeError("typeVersion must be an integer");
   }
 
   assignMethod(taskId, method) {
-    if (!this.flowchart) throw new Error("Initialize a workflow before assigning methods");
+    if (!this.flowchart) {
+      throw new Error("Initialize a workflow before assigning methods; await initializeFromApi() when loading from the API");
+    }
     if (taskId === "END" || !this.flowchart.tasks.some(task => task.id === taskId)) {
       throw new Error(`Unknown workflow task "${taskId}"`);
     }
@@ -112,13 +114,13 @@ class WorkflowWorker {
         let didWork = false;
         const processedBeforeCycle = this.processedTasks;
         try {
-          didWork = await this.runCycle();
+          didWork = await this.#runCycle();
         } catch (error) {
           this.onError(error);
         }
         if (this.oneShot && this.processedTasks > processedBeforeCycle) break;
         if (!didWork && !this.stopped && !signal?.aborted) {
-          await this.sleep(signal);
+          await this.#sleep(signal);
         }
       }
     } finally {
@@ -126,12 +128,12 @@ class WorkflowWorker {
     }
   }
 
-  async runCycle() {
+  async #runCycle() {
     const escapedTypeName = this.typeName.replace(/'/g, "''");
     const filter = encodeURIComponent(
       `typeName eq '${escapedTypeName}' and typeVersion eq ${this.typeVersion} and (state eq 'idle' or state eq 'running')`
     );
-    const workflows = await this.request(
+    const workflows = await this.#request(
       `/workflowList/maxEntries/${this.maxEntries}?%24filter=${filter}`
     );
     if (!Array.isArray(workflows)) throw new Error("Workflow list API response must be an array");
@@ -143,14 +145,14 @@ class WorkflowWorker {
     for (const workflow of workflows) {
       const taskStates = workflow.workflowState || {};
       if (this.flowchart.tasks.some(task => taskStates[task.id]?.state === "error")) {
-        await this.request(`/workflow/state/${encodeURIComponent(workflow.id)}/error`, { method: "PATCH" });
+        await this.#request(`/workflow/state/${encodeURIComponent(workflow.id)}/error`, { method: "PATCH" });
         return true;
       }
 
       const endPredecessors = this.flowchart.predecessors.get("END");
       if (this.flowchart.tasks.every(task => taskStates[task.id]?.state === "finished") &&
           endPredecessors.every(id => taskStates[id]?.state === "finished")) {
-        await this.request(`/workflow/state/${encodeURIComponent(workflow.id)}/finished`, { method: "PATCH" });
+        await this.#request(`/workflow/state/${encodeURIComponent(workflow.id)}/finished`, { method: "PATCH" });
         return true;
       }
 
@@ -162,7 +164,7 @@ class WorkflowWorker {
       for (const task of available) {
         let created;
         try {
-          created = await this.request(
+          created = await this.#request(
             `/workflow/tasks/${encodeURIComponent(workflow.id)}/${encodeURIComponent(task.id)}`,
             { method: "POST", body: { payload: task.payload } }
           );
@@ -172,20 +174,20 @@ class WorkflowWorker {
         }
 
         if (workflow.state === "idle") {
-          await this.request(`/workflow/state/${encodeURIComponent(workflow.id)}/running`, { method: "PATCH" });
+          await this.#request(`/workflow/state/${encodeURIComponent(workflow.id)}/running`, { method: "PATCH" });
         }
-        const runningWorkflow = await this.request(
+        const runningWorkflow = await this.#request(
           `/workflow/tasks/${encodeURIComponent(workflow.id)}/${encodeURIComponent(task.id)}/running`,
           { method: "PATCH", body: {} }
         );
-        await this.executeTask(workflow.id, task, runningWorkflow || created);
+        await this.#executeTask(workflow.id, task, runningWorkflow || created);
         return true;
       }
     }
     return false;
   }
 
-  async executeTask(workflowId, task, workflow) {
+  async #executeTask(workflowId, task, workflow) {
     let result;
     try {
       const returned = await this.methods.get(task.id)(JSON.stringify(workflow));
@@ -211,24 +213,24 @@ class WorkflowWorker {
     for (const name of ["filterValue1", "filterValue2", "filterValue3", "filterValue4"]) {
       if (Object.prototype.hasOwnProperty.call(result, name)) taskResultBody[name] = result[name];
     }
-    const taskResultWorkflow = await this.request(
+    const taskResultWorkflow = await this.#request(
       `/workflow/tasks/${encodeURIComponent(workflowId)}/${encodeURIComponent(task.id)}/${result.state}`,
       { method: "PATCH", body: taskResultBody }
     );
     this.processedTasks++;
     if (result.state === "error") {
-      await this.request(`/workflow/state/${encodeURIComponent(workflowId)}/error`, { method: "PATCH" });
+      await this.#request(`/workflow/state/${encodeURIComponent(workflowId)}/error`, { method: "PATCH" });
       return;
     }
 
     const taskStates = taskResultWorkflow?.workflowState || {};
     if (this.flowchart.tasks.every(candidate => taskStates[candidate.id]?.state === "finished") &&
         this.flowchart.predecessors.get("END").every(id => taskStates[id]?.state === "finished")) {
-      await this.request(`/workflow/state/${encodeURIComponent(workflowId)}/finished`, { method: "PATCH" });
+      await this.#request(`/workflow/state/${encodeURIComponent(workflowId)}/finished`, { method: "PATCH" });
     }
   }
 
-  async request(path, { method = "GET", body } = {}) {
+  async #request(path, { method = "GET", body } = {}) {
     const headers = { Authorization: `Bearer ${this.token}` };
     const options = { method, headers };
     if (body !== undefined) {
@@ -251,7 +253,7 @@ class WorkflowWorker {
     return payload;
   }
 
-  sleep(signal) {
+  #sleep(signal) {
     return new Promise(resolve => {
       const finish = () => {
         clearTimeout(timer);

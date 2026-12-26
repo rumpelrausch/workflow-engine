@@ -1,6 +1,6 @@
 # simpleOrder Node.js worker
 
-This worker reads `../simpleOrder.mmd` as its Mermaid workflow definition and assigns implementations for every task node except `END`. The sample task implementations log and pass example order data through the task payloads.
+This worker reads `../simpleOrder.mmd` as its Mermaid workflow definition by default and assigns implementations for every task node except `END`. Set `WORKFLOW_DEFINITION_SOURCE=api` in `.env` to load the registered type/version definition through `initializeFromApi()` instead. API initialization is asynchronous and is awaited before methods are assigned. The sample task implementations log and pass example order data through the task payloads.
 
 The included `.env` uses the local development API URL and development token. Update it for your environment; do not use the sample token outside a local development setup.
 

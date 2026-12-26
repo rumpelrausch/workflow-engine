@@ -45,14 +45,27 @@ test("parses the documented simple-order Mermaid source", () => {
   assert.deepEqual(flowchart.predecessors.get("logFinished"), ["logInit", "createOrderPdf"]);
 });
 
-test("simpleOrder example loads its Mermaid file and assigns every task", () => {
-  const worker = createWorker({
+test("simpleOrder example loads its Mermaid file and assigns every task", async () => {
+  const worker = await createWorker({
     apiUrl: "http://workflow.test",
     token: "test-token"
   });
 
   assert.equal(worker.typeName, "simpleOrder");
   assert.equal(worker.typeVersion, 1);
+  assert.equal(worker.isComplete(), true);
+});
+
+test("simpleOrder example awaits initializeFromApi before assigning methods", async () => {
+  const worker = await createWorker({
+    apiUrl: "http://workflow.test",
+    token: "test-token",
+    definitionSource: "api",
+    fetchImpl: async () => new Response(JSON.stringify({
+      definition: fs.readFileSync("examples/simpleOrder/simpleOrder.mmd", "utf8")
+    }), { status: 200 })
+  });
+
   assert.equal(worker.isComplete(), true);
 });
 
@@ -166,12 +179,44 @@ test("initializes a worker from the workflow-definition API", async () => {
 
 test("task method exceptions are persisted as task and workflow errors", async () => {
   const requests = [];
+  const workflow = {
+    id: 7,
+    typeName: "sample",
+    typeVersion: 1,
+    state: "idle",
+    workflowState: {}
+  };
   const worker = new WorkflowWorker({
     apiUrl: "http://workflow.test",
     token: "test-token",
     fetchImpl: async (url, options) => {
-      requests.push({ path: new URL(url).pathname, options });
-      return new Response(null, { status: 204 });
+      const path = new URL(url).pathname;
+      requests.push({ path, options });
+      if (path.startsWith("/workflowList/")) {
+        return new Response(JSON.stringify([workflow]), { status: 200 });
+      }
+      if (path === "/workflow/tasks/7/first" && options.method === "POST") {
+        workflow.workflowState.first = { state: "assigned", updateDate: 1, payload: {} };
+        return new Response(JSON.stringify(workflow), { status: 200 });
+      }
+      if (path === "/workflow/state/7/running") {
+        workflow.state = "running";
+        return new Response(null, { status: 204 });
+      }
+      if (path === "/workflow/tasks/7/first/running") {
+        workflow.workflowState.first.state = "running";
+        return new Response(JSON.stringify(workflow), { status: 200 });
+      }
+      if (path === "/workflow/tasks/7/first/error") {
+        workflow.workflowState.first.state = "error";
+        workflow.workflowState.first.payload = JSON.parse(options.body).payload;
+        return new Response(JSON.stringify(workflow), { status: 200 });
+      }
+      if (path === "/workflow/state/7/error") {
+        workflow.state = "error";
+        return new Response(null, { status: 204 });
+      }
+      throw new Error(`Unexpected request ${options.method} ${path}`);
     }
   });
   worker.initializeWithMermaid("sample", 1, "flowchart TD\n  first --> END");
@@ -179,13 +224,13 @@ test("task method exceptions are persisted as task and workflow errors", async (
     throw new Error("task failed");
   });
 
-  await worker.executeTask("7", { id: "first" }, {
-    workflowState: { first: { state: "running", payload: {} } }
-  });
+  worker.setOneShot(true);
+  await worker.run();
 
-  assert.equal(requests[0].path, "/workflow/tasks/7/first/error");
-  assert.deepEqual(JSON.parse(requests[0].options.body), {
+  const failedTaskRequest = requests.find(request => request.path === "/workflow/tasks/7/first/error");
+  assert.ok(failedTaskRequest);
+  assert.deepEqual(JSON.parse(failedTaskRequest.options.body), {
     payload: { errorMessage: "task failed" }
   });
-  assert.equal(requests[1].path, "/workflow/state/7/error");
+  assert.equal(requests.at(-1).path, "/workflow/state/7/error");
 });
