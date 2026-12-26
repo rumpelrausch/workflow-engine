@@ -153,6 +153,26 @@ final class WorkflowWorker
         $edges = [];
         $headerSeen = false;
         $lines = preg_split('/\r?\n/', $text);
+        $firstContentLine = null;
+        foreach ($lines as $index => $line) {
+            if (trim($line) !== '') {
+                $firstContentLine = $index;
+                break;
+            }
+        }
+        if ($firstContentLine !== null && trim($lines[$firstContentLine]) === '---') {
+            $frontmatterEnd = null;
+            foreach ($lines as $index => $line) {
+                if ($index > $firstContentLine && trim($line) === '---') {
+                    $frontmatterEnd = $index;
+                    break;
+                }
+            }
+            if ($frontmatterEnd === null) {
+                throw new InvalidArgumentException("Mermaid frontmatter is missing its closing '---'");
+            }
+            $lines = array_slice($lines, $frontmatterEnd + 1);
+        }
         foreach ($lines as $index => $line) {
             $line = preg_replace('/;\s*$/', '', trim($line));
             if ($line === '' || str_starts_with($line, '%%')) {

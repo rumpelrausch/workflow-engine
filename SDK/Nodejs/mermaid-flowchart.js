@@ -87,6 +87,16 @@ function parseMermaidFlowchart(text) {
   }
 
   const lines = text.split(/\r?\n/);
+  const firstContentLine = lines.findIndex(line => line.trim() !== "");
+  if (firstContentLine >= 0 && lines[firstContentLine].trim() === "---") {
+    const frontmatterEnd = lines.findIndex(
+      (line, index) => index > firstContentLine && line.trim() === "---"
+    );
+    if (frontmatterEnd < 0) {
+      throw new Error("Mermaid frontmatter is missing its closing '---'");
+    }
+    lines.splice(0, frontmatterEnd + 1);
+  }
   const nodesById = new Map();
   const edges = [];
   let headerSeen = false;
