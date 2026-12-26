@@ -2,6 +2,7 @@
 .env
 !.env.example
 !examples/simpleOrder/nodejs/.env
+!examples/simpleOrder/php8/.env.example
 
 # Node.js dependencies and generated files
 node_modules/

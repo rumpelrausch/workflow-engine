@@ -145,3 +145,4 @@ The stream immediately sends the complete workflow state and sends it again afte
 ## Worker SDKs
 
 Node.js and PHP 8 worker SDKs, usage examples, and supported Mermaid flowchart syntax are documented in [`SDK/README.md`](SDK/README.md).
+The [PHP 8 simple-order example](examples/simpleOrder/php8/README.md) includes a Dockerized worker.
