@@ -6,6 +6,9 @@ require("dotenv").config({ path: path.join(__dirname, ".env") });
 const { WorkflowWorker } = require("../../../SDK/Nodejs/workflow-worker");
 const setTimeout = require("node:timers/promises").setTimeout;
 
+/**
+ * @param {string} workflowStateJson
+ */
 function readWorkflow(workflowStateJson) {
   return JSON.parse(workflowStateJson);
 }
@@ -27,7 +30,7 @@ async function createWorker(config = {}) {
 
   await worker.initializeFromApi(typeName, typeVersion);
   // worker.setOneShot(true);
-  worker.assignMethod("loadData", async workflowStateJson => {
+  worker.assignMethod("loadData", async (/** @type {any} */ workflowStateJson) => {
     console.log("loadData", workflowStateJson);
     const workflow = readWorkflow(workflowStateJson);
     const order = {
@@ -38,7 +41,7 @@ async function createWorker(config = {}) {
     await setTimeout(2000);
     return completed({ order });
   });
-  worker.assignMethod("createOrder", async workflowStateJson => {
+  worker.assignMethod("createOrder", async (/** @type {any} */ workflowStateJson) => {
     console.log("createOrder", workflowStateJson);
     const workflow = readWorkflow(workflowStateJson);
     const input = workflow.workflowState.loadData.payload.order;
@@ -47,7 +50,7 @@ async function createWorker(config = {}) {
     await setTimeout(2000);
     return completed({ orderId, order: input }, {filterValue2: orderId});
   });
-  worker.assignMethod("determineDocType", async workflowStateJson => {
+  worker.assignMethod("determineDocType", async (/** @type {any} */ workflowStateJson) => {
     console.log("determineDocType", workflowStateJson);
     const workflow = readWorkflow(workflowStateJson);
     const orderId = workflow.workflowState.createOrder.payload.orderId;
@@ -56,7 +59,7 @@ async function createWorker(config = {}) {
     await setTimeout(2000);
     return completed({ documentType: docType }, { conditionResult: docType});
   });
-  worker.assignMethod("createOrderPdf", async workflowStateJson => {
+  worker.assignMethod("createOrderPdf", async (/** @type {any} */ workflowStateJson) => {
     console.log("createOrderPdf", workflowStateJson);
     const workflow = readWorkflow(workflowStateJson);
     const orderId = workflow.workflowState.createOrder.payload.orderId;
@@ -66,7 +69,7 @@ async function createWorker(config = {}) {
     await setTimeout(2000);
     return completed({ orderId, pdfPath });
   });
-  worker.assignMethod("createOrderXml", async workflowStateJson => {
+  worker.assignMethod("createOrderXml", async (/** @type {any} */ workflowStateJson) => {
     console.log("createOrderXml", workflowStateJson);
     const workflow = readWorkflow(workflowStateJson);
     const orderId = workflow.workflowState.createOrder.payload.orderId;
@@ -75,7 +78,7 @@ async function createWorker(config = {}) {
     await setTimeout(2000);
     return completed({ orderId, xmlPath });
   });
-  worker.assignMethod("createOrderTxt", async workflowStateJson => {
+  worker.assignMethod("createOrderTxt", async (/** @type {any} */ workflowStateJson) => {
     console.log("createOrderTxt", workflowStateJson);
     const workflow = readWorkflow(workflowStateJson);
     const orderId = workflow.workflowState.createOrder.payload.orderId;
@@ -84,7 +87,7 @@ async function createWorker(config = {}) {
     await setTimeout(2000);
     return completed({ orderId, txtPath });
   });
-  worker.assignMethod("logFinished", async workflowStateJson => {
+  worker.assignMethod("logFinished", async (/** @type {any} */ workflowStateJson) => {
     console.log("logFinished", workflowStateJson);
     const workflow = readWorkflow(workflowStateJson);
     const orderId = workflow.workflowState.createOrder.payload.orderId;
