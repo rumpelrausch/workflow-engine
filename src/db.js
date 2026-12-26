@@ -30,6 +30,7 @@ async function initialize() {
       create_date BIGINT UNSIGNED NOT NULL,
       update_date BIGINT UNSIGNED NOT NULL,
       state VARCHAR(16) NOT NULL,
+      workflow_payload JSON NOT NULL,
       filter_value1 VARCHAR(255) NULL,
       filter_value2 VARCHAR(255) NULL,
       filter_value3 VARCHAR(255) NULL,
@@ -44,6 +45,20 @@ async function initialize() {
      WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'workflow_instances'`
   );
   const existingColumns = new Set(instanceColumns.map(column => column.COLUMN_NAME));
+  const workflowPayloadColumn = instanceColumns.find(column => column.COLUMN_NAME === "workflow_payload");
+  if (!workflowPayloadColumn) {
+    await pool.execute(
+      "ALTER TABLE workflow_instances ADD COLUMN workflow_payload JSON NULL"
+    );
+  }
+  if (!workflowPayloadColumn || workflowPayloadColumn.IS_NULLABLE === "YES") {
+    await pool.execute(
+      "UPDATE workflow_instances SET workflow_payload = JSON_OBJECT() WHERE workflow_payload IS NULL"
+    );
+    await pool.execute(
+      "ALTER TABLE workflow_instances MODIFY COLUMN workflow_payload JSON NOT NULL"
+    );
+  }
   for (let i = 1; i <= 4; i++) {
     const columnName = `filter_value${i}`;
     if (!existingColumns.has(columnName)) {

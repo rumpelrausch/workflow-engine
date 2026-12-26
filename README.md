@@ -52,10 +52,11 @@ Creating a workflow instance does not require a template to exist.
 
 ## Workflows and tasks
 
-Workflow instances are permanent. A new instance starts in `idle` with an empty `workflowState`. Each instance also has four optional string fields, `filterValue1` through `filterValue4`, which are stored in MariaDB and returned in workflow JSON (unset values are `null`). Supply any of them when creating an instance:
+Workflow instances are permanent. A new instance starts in `idle` with an empty `workflowState` and a `payload` member. `POST /workflow/{typeName}/{typeVersion}` may include a JSON `payload`; when omitted, it is `{}`. Each instance also has four optional string fields, `filterValue1` through `filterValue4`, which are stored in MariaDB and returned in workflow JSON (unset values are `null`). Supply any of them when creating an instance:
 
 ```json
 {
+  "payload": { "source": "checkout", "items": [1, 2] },
   "filterValue1": "customer-123",
   "filterValue2": "region-west"
 }

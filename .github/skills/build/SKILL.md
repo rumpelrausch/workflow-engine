@@ -50,6 +50,7 @@ Main tasks:
     "filterValue2":, <string> // optional, for additional filtering
     "filterValue3":, <string> // optional, for additional filtering
     "filterValue4":, <string> // optional, for additional filtering
+    "payload": {}  // JSON supplied during creation; defaults to {} if omitted
     "workflowState": {
       <string>: { // unique task id, entirely defined by workers, not in this service
         "state": <string>, // "assigned", "running", "finished", "error"
@@ -88,7 +89,7 @@ Main tasks:
     Creates a new instance.
     Sets the instance state to "idle".
     Returns the full workflow state on success.
-    Optional JSON body can set filterValue1 to filterValue4.
+    Optional JSON body can set filterValue1 to filterValue4 and an optional payload.
   - PATCH /workflow/state/$workflowId
     Modify instance parameters.
     JSON body can set filterValue1 to filterValue4.

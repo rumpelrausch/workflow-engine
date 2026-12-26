@@ -34,9 +34,14 @@ function parsePayload(value) {
   return value;
 }
 
+function parseStoredJson(value) {
+  return JSON.parse(value);
+}
+
 async function getWorkflow(id) {
   const [rows] = await pool.execute(
     `SELECT id, type_name, type_version, create_date, update_date, state,
+            CAST(workflow_payload AS CHAR) AS workflow_payload_json,
             filter_value1, filter_value2, filter_value3, filter_value4
      FROM workflow_instances WHERE id = ?`,
     [id]
@@ -62,6 +67,7 @@ async function getWorkflow(id) {
     createDate: Number(workflow.create_date),
     updateDate: Number(workflow.update_date),
     state: workflow.state,
+    payload: parseStoredJson(workflow.workflow_payload_json),
     filterValue1: workflow.filter_value1,
     filterValue2: workflow.filter_value2,
     filterValue3: workflow.filter_value3,
@@ -101,6 +107,7 @@ const openapiSpec = {
     schemas: {
       WorkflowInstance: {
         type: "object",
+        required: ["payload"],
         properties: {
           id: { type: "integer" },
           typeName: { type: "string" },
@@ -108,6 +115,7 @@ const openapiSpec = {
           createDate: { type: "integer" },
           updateDate: { type: "integer" },
           state: { type: "string", enum: ["idle", "running", "finished", "error"] },
+          payload: {},
           filterValue1: { type: "string", nullable: true },
           filterValue2: { type: "string", nullable: true },
           filterValue3: { type: "string", nullable: true },
@@ -134,6 +142,7 @@ const openapiSpec = {
               schema: {
                 type: "object",
                 properties: {
+                  payload: { description: "Optional JSON workflow payload" },
                   filterValue1: { type: "string", nullable: true, maxLength: 255 },
                   filterValue2: { type: "string", nullable: true, maxLength: 255 },
                   filterValue3: { type: "string", nullable: true, maxLength: 255 },
@@ -277,7 +286,12 @@ app.delete("/workflowDefinition/:typeName/:typeVersion", async (req, res, next) 
 
 app.post("/workflow/:typeName/:typeVersion", async (req, res, next) => {
   try {
+    if (req.body != null && (typeof req.body !== "object" || Array.isArray(req.body))) {
+      return res.status(422).json({ error: "request body must be a JSON object" });
+    }
     const body = req.body || {};
+    const payload = Object.prototype.hasOwnProperty.call(body, "payload") ? body.payload : {};
+    const serializedPayload = JSON.stringify(payload);
     const filterValues = [1, 2, 3, 4].map(index => body[`filterValue${index}`] ?? null);
     if (filterValues.some(value => value !== null && (typeof value !== "string" || value.length > 255))) {
       return res.status(422).json({ error: "filterValue1 through filterValue4 must be strings of at most 255 characters or null" });
@@ -285,10 +299,10 @@ app.post("/workflow/:typeName/:typeVersion", async (req, res, next) => {
     const createDate = nowSeconds();
     const [result] = await pool.execute(
       `INSERT INTO workflow_instances
-       (type_name, type_version, create_date, update_date, state,
+       (type_name, type_version, create_date, update_date, state, workflow_payload,
         filter_value1, filter_value2, filter_value3, filter_value4)
-       VALUES (?, ?, ?, ?, 'idle', ?, ?, ?, ?)`,
-      [req.params.typeName, Number(req.params.typeVersion), createDate, createDate, ...filterValues]
+       VALUES (?, ?, ?, ?, 'idle', ?, ?, ?, ?, ?)`,
+      [req.params.typeName, Number(req.params.typeVersion), createDate, createDate, serializedPayload, ...filterValues]
     );
     const workflow = await getWorkflow(result.insertId);
     res.status(200).json(workflow);
