@@ -1,0 +1,31 @@
+services:
+  php-tests:
+    build:
+      context: ../..
+      dockerfile: test/php8/Dockerfile
+    environment:
+      WORKFLOW_TEST_API_URL: http://fake-api:8080
+    depends_on:
+      fake-api:
+        condition: service_started
+    volumes:
+      - php-sdk-test-state:/tmp/workflow-php-tests
+    restart: "no"
+
+  fake-api:
+    build:
+      context: ../..
+      dockerfile: test/php8/Dockerfile
+    command:
+      - php
+      - -S
+      - 0.0.0.0:8080
+      - -t
+      - /app/test/php8
+      - /app/test/php8/router.php
+    volumes:
+      - php-sdk-test-state:/tmp/workflow-php-tests
+    restart: unless-stopped
+
+volumes:
+  php-sdk-test-state:

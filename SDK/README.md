@@ -131,6 +131,14 @@ $worker->run();
 
 Workers load and validate their Mermaid definition from the workflow-definition API. See [Task callback signature](#task-callback-signature) for callback input, return fields, and decision behavior. Call `setOneShot(true)` to return after one task is processed, or `stop()` to end the polling loop.
 
+### Run PHP 8 tests in Docker
+
+From the repository root, run the PHP SDK tests with a fake workflow API; this does not require the engine, MariaDB, or a local PHP installation. The script removes the test containers, network, and volume afterward:
+
+```sh
+./test/php8/run-tests.sh
+```
+
 ## Duty cycle
 
 Workers poll the workflow list for their configured `typeName` and `typeVersion`, limited to `idle` and `running` instances, prioritizing `running` workflows. They create only graph-ready tasks, use the task-creation endpoint to coordinate competing workers, mark tasks running, invoke the assigned method, and persist its returned state and payload. Tasks marked `retry` are re-run when graph-ready; setting a task to `retry` from `error` reactivates its workflow. Workflow instances are marked `running`, `finished`, or `error` by the SDK as appropriate. `maxEntries` limits each poll (default 100); increase it in the constructor if the active workflows may be older than the newest entries.

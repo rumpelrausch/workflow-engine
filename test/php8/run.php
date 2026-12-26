@@ -1,0 +1,125 @@
+<?php
+declare(strict_types=1);
+
+require_once dirname(__DIR__, 2) . '/SDK/PHP8/WorkflowWorker.php';
+
+function check(bool $condition, string $message): void
+{
+    if (!$condition) {
+        throw new RuntimeException($message);
+    }
+}
+
+function expectException(string $class, callable $operation, string $message): void
+{
+    try {
+        $operation();
+    } catch (Throwable $error) {
+        check($error instanceof $class, "$message: got " . get_class($error));
+        return;
+    }
+    throw new RuntimeException("$message: no exception was thrown");
+}
+
+function requestTestApi(string $url, string $method = 'GET'): mixed
+{
+    $context = stream_context_create([
+        'http' => [
+            'method' => $method,
+            'ignore_errors' => true,
+            'timeout' => 1
+        ]
+    ]);
+    $response = @file_get_contents($url, false, $context);
+    if ($response === false) {
+        throw new RuntimeException("Unable to call test API at $url");
+    }
+    return json_decode($response, false, 512, JSON_THROW_ON_ERROR);
+}
+
+$apiUrl = getenv('WORKFLOW_TEST_API_URL') ?: 'http://127.0.0.1:8080';
+$ready = false;
+for ($attempt = 0; $attempt < 50; $attempt++) {
+    try {
+        requestTestApi("$apiUrl/__ready");
+        $ready = true;
+        break;
+    } catch (Throwable) {
+        usleep(100_000);
+    }
+}
+check($ready, 'Fake API did not become ready');
+
+expectException(
+    InvalidArgumentException::class,
+    static fn() => new WorkflowWorker('', 'token'),
+    'Empty API URL is rejected'
+);
+expectException(
+    InvalidArgumentException::class,
+    static fn() => new WorkflowWorker('http://fake-api', ''),
+    'Empty token is rejected'
+);
+
+$worker = (new WorkflowWorker($apiUrl, 'php-sdk-test-token', 1, 10))
+    ->initializeFromApi('sample', 1);
+check(!$worker->isComplete(), 'Worker is incomplete before task assignment');
+expectException(
+    InvalidArgumentException::class,
+    static fn() => $worker->assignMethod('END', static fn(): string => '{}'),
+    'END cannot be assigned as a task'
+);
+
+$executedTasks = [];
+$worker->assignMethod('choose', static function (string $workflowStateJson) use (&$executedTasks): string {
+    $workflow = json_decode($workflowStateJson, false, 512, JSON_THROW_ON_ERROR);
+    check($workflow->state === 'running', 'Decision callback receives the running workflow');
+    $executedTasks[] = 'choose';
+    return json_encode([
+        'state' => 'finished',
+        'payload' => ['selected' => 'yes'],
+        'conditionResult' => 'yes',
+        'filterValue1' => 'case-101'
+    ], JSON_THROW_ON_ERROR);
+});
+$worker->assignMethod('yesTask', static function (string $workflowStateJson) use (&$executedTasks): string {
+    $workflow = json_decode($workflowStateJson, false, 512, JSON_THROW_ON_ERROR);
+    check($workflow->workflowState->choose->conditionResult === 'yes', 'Selected branch receives decision result');
+    $executedTasks[] = 'yesTask';
+    return json_encode(['state' => 'finished', 'payload' => ['processed' => true]], JSON_THROW_ON_ERROR);
+});
+$worker->assignMethod('noTask', static function () use (&$executedTasks): string {
+    $executedTasks[] = 'noTask';
+    return json_encode(['state' => 'finished', 'payload' => []], JSON_THROW_ON_ERROR);
+});
+$worker->assignMethod('finish', static function (string $workflowStateJson) use (&$executedTasks): string {
+    $workflow = json_decode($workflowStateJson, false, 512, JSON_THROW_ON_ERROR);
+    check($workflow->workflowState->noTask->state === 'skipped', 'Unselected branch is marked skipped');
+    $executedTasks[] = 'finish';
+    return json_encode(['state' => 'finished', 'payload' => ['complete' => true]], JSON_THROW_ON_ERROR);
+});
+check($worker->isComplete(), 'Worker is complete after all tasks are assigned');
+
+requestTestApi("$apiUrl/__reset", 'POST');
+$worker->setOneShot(true);
+for ($attempt = 0; $attempt < 5; $attempt++) {
+    $worker->run();
+    $workflow = requestTestApi("$apiUrl/__state");
+    if ($workflow->state === 'finished') {
+        break;
+    }
+}
+
+check($workflow->state === 'finished', 'Workflow reaches finished state');
+check($workflow->workflowState->choose->conditionResult === 'yes', 'Decision result is persisted');
+check($workflow->workflowState->noTask->state === 'skipped', 'Unselected task is persisted as skipped');
+check($workflow->filterValue1 === 'case-101', 'Workflow filter value is persisted');
+check($executedTasks === ['choose', 'yesTask', 'finish'], 'Only selected branch callbacks are executed');
+
+expectException(
+    InvalidArgumentException::class,
+    static fn() => (new WorkflowWorker($apiUrl, 'php-sdk-test-token'))->initializeFromApi('bad', 1),
+    'Invalid flowchart is rejected during initialization'
+);
+
+echo "PHP SDK tests passed\n";
