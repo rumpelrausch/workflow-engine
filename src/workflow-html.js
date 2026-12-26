@@ -14,6 +14,8 @@ function renderWorkflowHtml(definition, workflowState = {}, workflowId = null, w
     if (taskState.state === "error") taskClasses.push(`class ${taskId} workflowTaskStatusError`);
     if (taskState.state === "skipped") taskClasses.push(`class ${taskId} workflowTaskStatusSkipped`);
   }
+  if (workflowOverallState === "finished") taskClasses.push("class END workflowTaskStatusFinished");
+  if (workflowOverallState === "error") taskClasses.push("class END workflowTaskStatusError");
   const renderedDefinition = [
     definition,
     "classDef workflowTaskStatusFinished fill:#e6f4ea,stroke:#188038,stroke-width:2px",

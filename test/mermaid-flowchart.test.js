@@ -180,6 +180,16 @@ flowchart TD
   assert.match(html, /definition\.slice\(frontmatterMatch\[0\]\.length\)/);
 });
 
+test("decorates the END node using the overall finished or error state", () => {
+  const definition = "flowchart TD\n  first --> END";
+
+  const finishedHtml = renderWorkflowHtml(definition, {}, 42, "finished");
+  assert.match(finishedHtml, /class END workflowTaskStatusFinished/);
+
+  const errorHtml = renderWorkflowHtml(definition, {}, 42, "error");
+  assert.match(errorHtml, /class END workflowTaskStatusError/);
+});
+
 test("worker creates, runs, and finishes an eligible task", async () => {
   const workflow = {
     id: 7,
