@@ -13,6 +13,10 @@ const token = process.env.BEARER_TOKEN || "development-token";
 const mutexUrl = process.env.MUTEX_URL || "http://mutex:3001";
 const mutexLifetime = Number(process.env.TASK_MUTEX_LIFETIME_SECONDS || 15);
 
+function pathParameter(name, schema) {
+  return { name, in: "path", required: true, schema };
+}
+
 app.use((req, res, next) => {
   if (req.method === "GET" && /^\/events\/workflow\/[^/]+$/.test(req.path)) {
     return next();
@@ -138,12 +142,20 @@ const openapiSpec = {
   security: [{ bearerAuth: [] }],
   paths: {
     "/workflowDefinition/{typeName}/{typeVersion}": {
+      parameters: [
+        pathParameter("typeName", { type: "string" }),
+        pathParameter("typeVersion", { type: "integer" })
+      ],
       get: { summary: "Get a workflow definition", responses: { "200": { description: "Definition" }, "404": { description: "Not found" } } },
       put: { summary: "Create or replace a workflow definition", responses: { "200": { description: "Updated" } } },
       patch: { summary: "Create or update a workflow definition", responses: { "200": { description: "Updated" } } },
       delete: { summary: "Delete a workflow definition", responses: { "204": { description: "Deleted" } } }
     },
     "/workflowDefinition/html/{typeName}/{typeVersion}": {
+      parameters: [
+        pathParameter("typeName", { type: "string" }),
+        pathParameter("typeVersion", { type: "integer" })
+      ],
       get: {
         summary: "Render a workflow definition as Mermaid HTML",
         security: [],
@@ -154,6 +166,7 @@ const openapiSpec = {
       }
     },
     "/workflow/html/{id}": {
+      parameters: [pathParameter("id", { type: "integer" })],
       get: {
         summary: "Render a workflow instance's Mermaid definition as HTML",
         security: [],
@@ -164,6 +177,10 @@ const openapiSpec = {
       }
     },
     "/workflow/{typeName}/{typeVersion}": {
+      parameters: [
+        pathParameter("typeName", { type: "string" }),
+        pathParameter("typeVersion", { type: "integer" })
+      ],
       post: {
         summary: "Create a workflow instance",
         requestBody: {
@@ -186,29 +203,31 @@ const openapiSpec = {
       }
     },
     "/workflow/{id}": {
+      parameters: [pathParameter("id", { type: "integer" })],
       get: { summary: "Get a workflow instance", responses: { "200": { description: "Workflow" }, "404": { description: "Not found" } } }
     },
     "/workflowList/maxDays/{maxDays}": {
+      parameters: [pathParameter("maxDays", { type: "number", minimum: 0 })],
       get: {
         summary: "List recent workflows",
         parameters: [
-          { name: "maxDays", in: "path", required: true, schema: { type: "number", minimum: 0 } },
           { name: "$filter", in: "query", required: false, schema: { type: "string" }, description: "OData-like filter for state, typeName, typeVersion, and filterValue1 through filterValue4" }
         ],
         responses: { "200": { description: "Workflow list" }, "422": { description: "Invalid filter" } }
       }
     },
     "/workflowList/maxEntries/{maxEntries}": {
+      parameters: [pathParameter("maxEntries", { type: "integer", minimum: 0 })],
       get: {
         summary: "List the newest workflows",
         parameters: [
-          { name: "maxEntries", in: "path", required: true, schema: { type: "integer", minimum: 0 } },
           { name: "$filter", in: "query", required: false, schema: { type: "string" }, description: "OData-like filter for state, typeName, typeVersion, and filterValue1 through filterValue4" }
         ],
         responses: { "200": { description: "Workflow list" }, "422": { description: "Invalid filter" } }
       }
     },
     "/workflow/state/{workflowId}": {
+      parameters: [pathParameter("workflowId", { type: "integer" })],
       patch: {
         summary: "Update workflow filter values",
         requestBody: {
@@ -232,9 +251,18 @@ const openapiSpec = {
       }
     },
     "/workflow/tasks/{workflowId}/{taskName}": {
+      parameters: [
+        pathParameter("workflowId", { type: "integer" }),
+        pathParameter("taskName", { type: "string" })
+      ],
       post: { summary: "Add a task", responses: { "201": { description: "Workflow" }, "409": { description: "Mutex or task conflict" } } }
     },
     "/workflow/tasks/{workflowId}/{taskName}/{state}": {
+      parameters: [
+        pathParameter("workflowId", { type: "integer" }),
+        pathParameter("taskName", { type: "string" }),
+        pathParameter("state", { type: "string", enum: ["running", "finished", "error", "retry", "skipped"] })
+      ],
       patch: {
         summary: "Update a task",
         description: "Task states are running, finished, error, retry, or skipped. conditionResult is an optional string stored on the task. Retry is allowed from error and reactivates the workflow; running is allowed from assigned, retry, or running; skipped is set for unselected decision branches.",
@@ -259,6 +287,7 @@ const openapiSpec = {
       }
     },
     "/events/workflow/{workflowId}": {
+      parameters: [pathParameter("workflowId", { type: "integer" })],
       get: { summary: "Watch workflow task changes", security: [], responses: { "200": { description: "Server-sent events" } } }
     }
   }
