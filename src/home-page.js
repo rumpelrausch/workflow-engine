@@ -4,6 +4,28 @@ const MarkdownIt = require("markdown-it");
 const sanitizeHtml = require("sanitize-html");
 
 const markdown = new MarkdownIt({ html: true });
+const defaultFenceRenderer = markdown.renderer.rules.fence;
+markdown.renderer.rules.fence = (tokens, index, options, env, self) => {
+  const token = tokens[index];
+  if (token.info.trim().split(/\s+/, 1)[0].toLowerCase() === "mermaid") {
+    return `<pre class="mermaid">${escapeHtml(token.content)}</pre>\n`;
+  }
+  return defaultFenceRenderer(tokens, index, options, env, self);
+};
+markdown.renderer.rules.html_block = (tokens, index, options, env) =>
+  tokens[index].content.replace(/>([^<>]+)</g, (_, text) => `>${markdown.renderInline(text, options, env)}<`);
+
+const pageStyles = `<style>
+    body { font-family: sans-serif; }
+    .container { max-width: 50rem; margin: 0 auto; }
+    dd { margin-bottom: 1.5em; }
+    dt { font-weight: bold; }
+    .mermaid { border: 1px solid #ccc; padding: 16px; }
+    .markdown-content ul, .markdown-content ol { padding-inline-start: 0; list-style-position: inside; }
+    .markdown-content li { padding-inline-start: 1.5em; text-indent: -1.5em; }
+    .markdown-content li > ul, .markdown-content li > ol { margin-inline-start: 0; }
+    .markdown-content pre:not(.mermaid) { background-color: #f7f7f7; }
+  </style>`;
 
 function escapeHtml(value) {
   return value
@@ -39,31 +61,46 @@ function renderHomePage(docsDirectory) {
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Workflow engine</title>
+  ${pageStyles}
 </head>
 <body>
-  <h1>Workflow engine</h1>
-  <ul>
-    <li><a href="/docs/api">API-docs</a></li>
+  <main class="container">
+    <h1>Workflow engine</h1>
+    <ul>
+      <li><a href="/docs/api">API-docs</a></li>
 ${documentLinks}
-  </ul>
+    </ul>
+  </main>
 </body>
 </html>`;
 }
 
 function renderMarkdownPage(document) {
   const allowedTags = [...sanitizeHtml.defaults.allowedTags, "dl", "dt", "dd"];
-  const renderedMarkdown = sanitizeHtml(markdown.render(document.content), { allowedTags });
+  const renderedMarkdown = sanitizeHtml(markdown.render(document.content), {
+    allowedTags,
+    allowedAttributes: {
+      ...sanitizeHtml.defaults.allowedAttributes,
+      pre: ["class"]
+    }
+  });
   return `<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>${escapeHtml(document.title)}</title>
+  ${pageStyles}
 </head>
 <body>
-  <main>
+  <main class="container markdown-content">
 ${renderedMarkdown}
   </main>
+  <script type="module">
+    import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+    mermaid.initialize({ startOnLoad: false, securityLevel: "strict" });
+    await mermaid.run({ nodes: document.querySelectorAll(".mermaid") });
+  </script>
 </body>
 </html>`;
 }

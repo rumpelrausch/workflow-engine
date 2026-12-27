@@ -16,6 +16,9 @@ test("renders an API link followed by markdown links titled from their first hea
 
     assert.match(html, /<title>Workflow engine<\/title>/);
     assert.match(html, /<h1>Workflow engine<\/h1>/);
+    assert.match(html, /font-family: sans-serif/);
+    assert.match(html, /class="container"/);
+    assert.match(html, /max-width: 50rem; margin: 0 auto/);
     assert.ok(html.indexOf('href="/docs/api">API-docs</a>') < html.indexOf('href="/docs/Guide.md">Guide title</a>'));
     assert.match(html, /href="\/docs\/Other\.md">Other title<\/a>/);
     assert.doesNotMatch(html, /ignored\.txt/);
@@ -42,11 +45,26 @@ test("escapes markdown heading text before adding it to the homepage", () => {
 test("renders markdown as HTML while sanitizing embedded markup", () => {
   const html = renderMarkdownPage({
     title: "Guide",
-    content: "# Guide\n\n**Rendered text**\n\n<dl><dt>Term</dt><dd>Definition</dd></dl>\n\n<script>alert(1)</script><img src=x onerror=alert(1)>"
+    content: "# Guide\n\n**Bold text** and *italic text*\n\nA list:\n\n- first\n- second\n\n```js\nconst value = 1;\n```\n\n<dl><dt>Term</dt><dd>Definition _italic_ and **bold**</dd></dl>\n\n```mermaid\ngraph TD\n  A --> B\n```\n\n<script>alert(1)</script><img src=x onerror=alert(1)>"
   });
 
   assert.match(html, /<h1>Guide<\/h1>/);
-  assert.match(html, /<strong>Rendered text<\/strong>/);
-  assert.match(html, /<dl><dt>Term<\/dt><dd>Definition<\/dd><\/dl>/);
-  assert.doesNotMatch(html, /<script>|onerror=/i);
+  assert.match(html, /font-family: sans-serif/);
+  assert.match(html, /class="container markdown-content"/);
+  assert.match(html, /max-width: 50rem; margin: 0 auto/);
+  assert.match(html, /\.markdown-content ul, \.markdown-content ol \{ padding-inline-start: 0; list-style-position: inside; \}/);
+  assert.match(html, /\.markdown-content li \{ padding-inline-start: 1\.5em; text-indent: -1\.5em; \}/);
+  assert.match(html, /\.markdown-content li > ul, \.markdown-content li > ol \{ margin-inline-start: 0; \}/);
+  assert.match(html, /\.markdown-content pre:not\(\.mermaid\) \{ background-color: #f7f7f7; \}/);
+  assert.match(html, /\.mermaid \{ border: 1px solid #ccc; padding: 16px; \}/);
+  assert.match(html, /dd \{ margin-bottom: 1\.5em; \}/);
+  assert.match(html, /dt \{ font-weight: bold; \}/);
+  assert.match(html, /<strong>Bold text<\/strong>/);
+  assert.match(html, /<em>italic text<\/em>/);
+  assert.match(html, /<ul>\n<li>first<\/li>\n<li>second<\/li>\n<\/ul>/);
+  assert.match(html, /<pre><code class="language-js">const value = 1;/);
+  assert.match(html, /<dl><dt>Term<\/dt><dd>Definition <em>italic<\/em> and <strong>bold<\/strong><\/dd><\/dl>/);
+  assert.match(html, /<pre class="mermaid">graph TD\n  A --&gt; B\n<\/pre>/);
+  assert.match(html, /mermaid\.initialize\(\{ startOnLoad: false, securityLevel: "strict" \}\)/);
+  assert.doesNotMatch(html, /<script>alert|onerror=/i);
 });
