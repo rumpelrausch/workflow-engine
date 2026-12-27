@@ -1,0 +1,144 @@
+# Workflow-Worker-SDKs
+
+Die SDKs befinden sich in `Nodejs/` und `PHP8/`. Jeder Worker ist für genau einen Workflow-Typ und eine Version konfiguriert. Er fragt vorhandene Workflow-Instanzen ab und führt Tasks aus, erstellt aber selbst keine Instanzen.
+
+## Format der Workflow-Definition
+
+Definitionen verwenden ein gerichtetes Mermaid-Flowchart mit einem Knoten oder einer Kante pro Zeile. Die Knoten-ID ist zugleich die Task-ID. `END` ist erforderlich, muss ein Senkenknoten sein und ist kein Task. Jeder Task-Knoten muss einen Pfad zu `END` haben; Zyklen sind unzulässig. Entscheidungsrauten wählen beschriftete Zweige anhand ihres `conditionResult` aus. Ein Knoten mit mehreren aktiven Vorgängern wartet, bis alle abgeschlossen sind.
+
+Knotenbeschriftungen dienen nur der Anzeige; das SDK startet Tasks mit einer leeren Payload. Die Definition für „simple-order“ liegt in [`examples/simpleOrder/simpleOrder.mmd`](../examples/simpleOrder/simpleOrder.mmd) und wird über die Workflow-Definitions-API registriert:
+
+```mermaid
+---
+title: Auftrag anlegen (Beispiel 2)
+---
+graph TD
+    logStart --> logFinished
+    loadData --> createOrder
+    createOrder --> determineDocType{determineDocType}
+    determineDocType -->|pdf| createOrderPdf
+    determineDocType -->|xml| createOrderXml
+    determineDocType -->|txt| createOrderTxt
+    createOrderPdf --> logFinished
+    createOrderXml --> logFinished
+    createOrderTxt --> logFinished
+    logFinished --> END([END])
+```
+
+Der Parser unterstützt derzeit die Richtungsangaben `flowchart` und `graph`, gängige Knotenformen sowie die Kantenoperatoren `-->`, `---`, `==>` und `-.->` (optional mit Beschriftung in der Form `|text|`). Ein Rautenknoten (`{...}`) gilt als Entscheidung: Erfolgreiche Ergebnisse müssen eine Zeichenkette `conditionResult` enthalten, die exakt einer ausgehenden Kantenbeschriftung entspricht. Unbeschriftete ausgehende Kanten bleiben immer aktiv. Jede Kante muss in einer eigenen Zeile stehen.
+
+## Öffentliche SDK-Methoden
+
+| Methode | Node.js | PHP 8 | Zweck |
+| --- | --- | --- | --- |
+| Konstruktor | `new WorkflowWorker(options)` | `new WorkflowWorker(apiUrl, token, pollIntervalMs = 1000, maxEntries = 100, onError = null)` | Konfiguration des API-Zugriffs, des Abfrageintervalls, des Limits der Workflow-Liste und eines optionalen Fehler-Callbacks. Node.js-Optionen: `apiUrl`, `token`, `pollIntervalMs`, `maxEntries`, `fetchImpl` und `onError`. |
+| `initializeFromApi(typeName, typeVersion)` | asynchron; muss abgewartet werden | direkt | Lädt und validiert die Mermaid-Definition des Typs über die API. |
+| `assignMethod(taskId, functionOrCallable)` | direkt | direkt | Weist einem Task-Knoten außer `END` eine Implementierung zu. |
+| `isComplete()` | direkt | direkt | Gibt zurück, ob für jeden Task-Knoten eine Implementierung zugewiesen wurde. |
+| `setOneShot(enabled)` | direkt | direkt | Bei `true` kehrt `run()` zurück, nachdem ein Task-Ergebnis gespeichert wurde. |
+| `run()` | asynchron; optional mit `{ signal }` | blockierend | Startet Abfrage und Ausführung der Workflows. Node.js wird bei Abbruch, `stop()` oder Abschluss im Einmalmodus aufgelöst. PHP kehrt bei `stop()` oder Abschluss im Einmalmodus zurück. |
+| `stop()` | direkt | direkt | Fordert an, die Abfrageschleife nach dem aktuellen Vorgang zu beenden. |
+
+Initialisierung, Zuweisung und `setOneShot` geben die Worker-Instanz zurück und können verkettet werden. Node.js exportiert `WorkflowApiError` mit einer `status`-Eigenschaft; PHP stellt `WorkflowApiException` mit `statusCode` bereit.
+Da `initializeFromApi()` eine HTTP-Anfrage ausführt, muss das Promise abgewartet werden, bevor `assignMethod()` aufgerufen wird.
+
+## Signatur des Task-Callbacks
+
+`assignMethod(taskId, callback)` bindet eine Funktion beziehungsweise Callable an einen Mermaid-Task. Das SDK ruft sie auf, nachdem der Task auf `running` gesetzt wurde, und übergibt eine JSON-Zeichenkette mit einer Momentaufnahme des vollständigen Workflows:
+
+```text
+Node.js: (workflowStateJson: string) => string | Promise<string>
+PHP 8:   callable(string $workflowStateJson): string
+```
+
+Die Eingabe kann geparst werden, um Workflow-Werte (`id`, `typeName`, `typeVersion`, `state`, `payload` und Filterwerte) sowie Ergebnisse vorheriger Tasks unter `workflowState` auszulesen. Jeder Task-Eintrag enthält `state`, `updateDate` und `payload`; bei Entscheidungstasks kann außerdem `conditionResult` vorhanden sein.
+
+Der Callback muss eine JSON-Zeichenkette mit einem Objekt dieser Form zurückgeben:
+
+```jsonc
+{
+  "state": "finished", // erfolgreiche Ausführung oder "error"
+  "payload": {}, // optional; Standardwert ist {}
+  "conditionResult": "pdf", // optional, außer bei erfolgreichen Entscheidungsrauten
+  "filterValue1": "customer-123", // optional; jeder Wert kann eine Zeichenkette oder null sein
+  "filterValue2": null,
+  "filterValue3": null,
+  "filterValue4": null
+}
+```
+
+`conditionResult` ist eine Eigenschaft des Ergebnisses auf oberster Ebene und gehört nicht in `payload`. Bei einem erfolgreichen Entscheidungstask ist die Zeichenkette erforderlich und muss exakt einer ausgehenden Kantenbeschriftung entsprechen; unbeschriftete ausgehende Kanten bleiben aktiv. Tasks nicht ausgewählter Zweige werden als `skipped` gespeichert. Filterwerte werden in der Workflow-Instanz persistiert und dürfen höchstens 255 Zeichen lang sein. Eine ausgelöste Ausnahme oder ein ungültiges Ergebnis wird als Task mit Status `error` und einer `errorMessage` in der Payload gespeichert. Auch die explizite Rückgabe von `"error"` markiert den Workflow als fehlerhaft.
+
+## Node.js
+
+```js
+const { WorkflowWorker } = require("./SDK/Nodejs/workflow-worker");
+
+const worker = new WorkflowWorker({
+  apiUrl: process.env.WORKFLOW_API_URL,
+  token: process.env.BEARER_TOKEN,
+  pollIntervalMs: 1000
+});
+
+await worker.initializeFromApi("document-review", 1);
+worker.assignMethod("validate", async workflowStateJson => {
+  const workflow = JSON.parse(workflowStateJson);
+  return JSON.stringify({
+    state: "finished",
+    payload: { valid: true, workflowId: workflow.id }
+  });
+});
+worker.assignMethod("save", async () => JSON.stringify({
+  state: "finished",
+  payload: { saved: true }
+}));
+
+if (!worker.isComplete()) throw new Error("Worker has missing task assignments");
+await worker.run();
+```
+
+Worker laden und validieren ihre Mermaid-Definition über die Workflow-Definitions-API. Eingabe, Rückgabefelder und Entscheidungsverhalten sind unter [Signatur des Task-Callbacks](#signatur-des-task-callbacks) beschrieben. Mit `setOneShot(true)` kehrt `run()` zurück, nachdem ein Task-Ergebnis gespeichert wurde. `run({ signal })` kann auch mit einem `AbortSignal` oder durch Aufruf von `stop()` beendet werden.
+
+## PHP 8
+
+```php
+<?php
+require_once __DIR__ . '/SDK/PHP8/WorkflowWorker.php';
+
+$worker = new WorkflowWorker(
+    getenv('WORKFLOW_API_URL'),
+    getenv('BEARER_TOKEN'),
+    pollIntervalMs: 1000
+);
+
+$worker->initializeFromApi('document-review', 1);
+$worker->assignMethod('validate', static function (string $workflowStateJson): string {
+    $workflow = json_decode($workflowStateJson, true, 512, JSON_THROW_ON_ERROR);
+    return json_encode([
+        'state' => 'finished',
+        'payload' => ['valid' => true]
+    ], JSON_THROW_ON_ERROR);
+});
+$worker->assignMethod('save', static fn(string $workflowStateJson): string =>
+    json_encode(['state' => 'finished', 'payload' => ['saved' => true]], JSON_THROW_ON_ERROR)
+);
+
+if (!$worker->isComplete()) {
+    throw new RuntimeException('Worker has missing task assignments');
+}
+$worker->run();
+```
+
+Worker laden und validieren ihre Mermaid-Definition über die Workflow-Definitions-API. Eingabe, Rückgabefelder und Entscheidungsverhalten sind unter [Signatur des Task-Callbacks](#signatur-des-task-callbacks) beschrieben. Mit `setOneShot(true)` kehrt `run()` nach Verarbeitung eines Tasks zurück; mit `stop()` wird die Abfrageschleife beendet.
+
+### PHP-8-Tests in Docker ausführen
+
+Führe die PHP-SDK-Tests vom Repository-Hauptverzeichnis aus. Sie verwenden eine Fake-API und benötigen weder die Engine noch MariaDB oder eine lokale PHP-Installation. Das Skript entfernt anschließend Test-Container, Netzwerk und Volume:
+
+```sh
+./test/php8/run-tests.sh
+```
+
+## Ablauf eines Worker-Zyklus
+
+Worker fragen die Workflow-Liste für den konfigurierten `typeName` und `typeVersion` ab, beschränkt auf Instanzen mit Status `idle` oder `running`, wobei laufende Workflows Vorrang haben. Sie erstellen nur Tasks, deren Graph-Voraussetzungen erfüllt sind, verwenden den Task-Erstellungsendpunkt zur Koordination konkurrierender Worker, setzen Tasks auf `running`, rufen die zugewiesene Methode auf und speichern deren Status und Payload. Tasks mit Status `retry` werden erneut ausgeführt, sobald sie im Graph ausführbar sind; wird ein fehlerhafter Task auf `retry` gesetzt, wird der Workflow reaktiviert. Das SDK setzt Workflow-Instanzen bei Bedarf auf `running`, `finished` oder `error`. `maxEntries` begrenzt jede Abfrage (Standardwert 100); erhöhe den Wert im Konstruktor, wenn aktive Workflows älter als die neuesten Einträge sein können.
