@@ -3,6 +3,7 @@ const express = require("express");
 const { pool, initialize } = require("./db");
 const { parseWorkflowFilter } = require("./workflow-filter");
 const { renderWorkflowHtml } = require("./workflow-html");
+const { renderApiDocsHtml } = require("./api-docs");
 
 const app = express();
 app.disable("x-powered-by");
@@ -18,6 +19,9 @@ function pathParameter(name, schema) {
 }
 
 app.use((req, res, next) => {
+  if (req.method === "GET" && req.path === "/") {
+    return next();
+  }
   if (req.method === "GET" && /^\/events\/workflow\/[^/]+$/.test(req.path)) {
     return next();
   }
@@ -141,14 +145,83 @@ const openapiSpec = {
   },
   security: [{ bearerAuth: [] }],
   paths: {
+    "/": {
+      get: {
+        summary: "Interactive API documentation",
+        description: "Browse the API description and endpoint schemas.",
+        security: [],
+        responses: {
+          "200": { description: "Interactive API documentation", content: { "text/html": { schema: { type: "string" } } } }
+        }
+      }
+    },
+    "/workflowDefinition": {
+      post: {
+        summary: "Create a workflow definition",
+        requestBody: {
+          required: true,
+          description: "Provide the workflow type, integer version, and Mermaid definition.",
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["typeName", "typeVersion", "definition"],
+                properties: {
+                  typeName: { type: "string", description: "Name of the workflow type." },
+                  typeVersion: { type: "integer", description: "Version of the workflow type." },
+                  definition: { type: "string", description: "Mermaid flowchart definition." }
+                }
+              }
+            }
+          }
+        },
+        responses: { "200": { description: "Created workflow definition" }, "422": { description: "Invalid definition data" } }
+      }
+    },
     "/workflowDefinition/{typeName}/{typeVersion}": {
       parameters: [
         pathParameter("typeName", { type: "string" }),
         pathParameter("typeVersion", { type: "integer" })
       ],
       get: { summary: "Get a workflow definition", responses: { "200": { description: "Definition" }, "404": { description: "Not found" } } },
-      put: { summary: "Create or replace a workflow definition", responses: { "200": { description: "Updated" } } },
-      patch: { summary: "Create or update a workflow definition", responses: { "200": { description: "Updated" } } },
+      post: {
+        summary: "Create or replace a workflow definition",
+        requestBody: {
+          required: true,
+          description: "Provide the Mermaid definition for the workflow type and version in the path.",
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["definition"],
+                properties: {
+                  definition: { type: "string", description: "Mermaid flowchart definition." }
+                }
+              }
+            }
+          }
+        },
+        responses: { "200": { description: "Updated definition" }, "422": { description: "Invalid definition data" } }
+      },
+      patch: {
+        summary: "Update a workflow definition",
+        requestBody: {
+          required: true,
+          description: "Provide the Mermaid definition for the workflow type and version in the path.",
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["definition"],
+                properties: {
+                  definition: { type: "string", description: "Mermaid flowchart definition." }
+                }
+              }
+            }
+          }
+        },
+        responses: { "200": { description: "Updated definition" }, "422": { description: "Invalid definition data" } }
+      },
       delete: { summary: "Delete a workflow definition", responses: { "204": { description: "Deleted" } } }
     },
     "/workflowDefinition/html/{typeName}/{typeVersion}": {
@@ -184,16 +257,17 @@ const openapiSpec = {
       post: {
         summary: "Create a workflow instance",
         requestBody: {
+          description: "Optional initial workflow payload and filter values.",
           content: {
             "application/json": {
               schema: {
                 type: "object",
                 properties: {
-                  payload: { description: "Optional JSON workflow payload" },
-                  filterValue1: { type: "string", nullable: true, maxLength: 255 },
-                  filterValue2: { type: "string", nullable: true, maxLength: 255 },
-                  filterValue3: { type: "string", nullable: true, maxLength: 255 },
-                  filterValue4: { type: "string", nullable: true, maxLength: 255 }
+                  payload: { description: "Optional arbitrary JSON workflow payload; defaults to an empty object when omitted." },
+                  filterValue1: { type: "string", nullable: true, maxLength: 255, description: "Optional workflow filter value." },
+                  filterValue2: { type: "string", nullable: true, maxLength: 255, description: "Optional workflow filter value." },
+                  filterValue3: { type: "string", nullable: true, maxLength: 255, description: "Optional workflow filter value." },
+                  filterValue4: { type: "string", nullable: true, maxLength: 255, description: "Optional workflow filter value." }
                 }
               }
             }
@@ -232,16 +306,17 @@ const openapiSpec = {
         summary: "Update workflow filter values",
         requestBody: {
           required: true,
+          description: "Partially update workflow filter values. Omitted values remain unchanged; null clears a value.",
           content: {
             "application/json": {
               schema: {
                 type: "object",
                 minProperties: 1,
                 properties: {
-                  filterValue1: { type: "string", nullable: true, maxLength: 255 },
-                  filterValue2: { type: "string", nullable: true, maxLength: 255 },
-                  filterValue3: { type: "string", nullable: true, maxLength: 255 },
-                  filterValue4: { type: "string", nullable: true, maxLength: 255 }
+                  filterValue1: { type: "string", nullable: true, maxLength: 255, description: "Optional workflow filter value; null clears it." },
+                  filterValue2: { type: "string", nullable: true, maxLength: 255, description: "Optional workflow filter value; null clears it." },
+                  filterValue3: { type: "string", nullable: true, maxLength: 255, description: "Optional workflow filter value; null clears it." },
+                  filterValue4: { type: "string", nullable: true, maxLength: 255, description: "Optional workflow filter value; null clears it." }
                 }
               }
             }
@@ -250,12 +325,43 @@ const openapiSpec = {
         responses: { "204": { description: "Filter values updated" }, "404": { description: "Workflow not found" }, "422": { description: "Invalid filter values" } }
       }
     },
+    "/workflow/state/{workflowId}/{state}": {
+      parameters: [
+        pathParameter("workflowId", { type: "integer" }),
+        pathParameter("state", { type: "string", enum: ["running", "finished", "error"] })
+      ],
+      patch: {
+        summary: "Update workflow state",
+        description: "No request body is required or processed.",
+        responses: {
+          "204": { description: "Workflow state updated" },
+          "404": { description: "Workflow not found" },
+          "428": { description: "Invalid workflow state" }
+        }
+      }
+    },
     "/workflow/tasks/{workflowId}/{taskName}": {
       parameters: [
         pathParameter("workflowId", { type: "integer" }),
         pathParameter("taskName", { type: "string" })
       ],
-      post: { summary: "Add a task", responses: { "201": { description: "Workflow" }, "409": { description: "Mutex or task conflict" } } }
+      post: {
+        summary: "Add a task",
+        requestBody: {
+          description: "Optional initial task payload.",
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                properties: {
+                  payload: { description: "Optional arbitrary JSON task payload; defaults to an empty object when omitted." }
+                }
+              }
+            }
+          }
+        },
+        responses: { "200": { description: "Workflow" }, "404": { description: "Workflow not found" }, "409": { description: "Mutex or task conflict" } }
+      }
     },
     "/workflow/tasks/{workflowId}/{taskName}/{state}": {
       parameters: [
@@ -267,17 +373,18 @@ const openapiSpec = {
         summary: "Update a task",
         description: "Task states are running, finished, error, retry, or skipped. conditionResult is an optional string stored on the task. Retry is allowed from error and reactivates the workflow; running is allowed from assigned, retry, or running; skipped is set for unselected decision branches.",
         requestBody: {
+          description: "Optionally update the task payload, decision result, and workflow filter values with the state.",
           content: {
             "application/json": {
               schema: {
                 type: "object",
                 properties: {
-                  payload: {},
-                  conditionResult: { type: "string" },
-                  filterValue1: { type: "string", nullable: true, maxLength: 255 },
-                  filterValue2: { type: "string", nullable: true, maxLength: 255 },
-                  filterValue3: { type: "string", nullable: true, maxLength: 255 },
-                  filterValue4: { type: "string", nullable: true, maxLength: 255 }
+                  payload: { description: "Optional arbitrary JSON task payload; if omitted, the current payload is preserved." },
+                  conditionResult: { type: "string", description: "Decision result matching an outgoing Mermaid edge label." },
+                  filterValue1: { type: "string", nullable: true, maxLength: 255, description: "Optional workflow filter value; null clears it." },
+                  filterValue2: { type: "string", nullable: true, maxLength: 255, description: "Optional workflow filter value; null clears it." },
+                  filterValue3: { type: "string", nullable: true, maxLength: 255, description: "Optional workflow filter value; null clears it." },
+                  filterValue4: { type: "string", nullable: true, maxLength: 255, description: "Optional workflow filter value; null clears it." }
                 }
               }
             }
@@ -292,6 +399,10 @@ const openapiSpec = {
     }
   }
 };
+
+app.get("/", (req, res) => {
+  res.type("html").send(renderApiDocsHtml(openapiSpec));
+});
 
 app.get("/meta", (req, res) => {
   res.type("application/json").send(openapiSpec);
@@ -348,7 +459,6 @@ async function saveTemplate(req, res, next) {
 
 app.post("/workflowDefinition", saveTemplate);
 app.post("/workflowDefinition/:typeName/:typeVersion", saveTemplate);
-app.put("/workflowDefinition/:typeName/:typeVersion", saveTemplate);
 app.patch("/workflowDefinition/:typeName/:typeVersion", saveTemplate);
 
 app.get("/workflowDefinitions", async (req, res, next) => {

@@ -28,13 +28,14 @@ Die MariaDB-Konfiguration liegt in `mariadb/config`, die Datenbankdateien liegen
 
 ## Authentifizierung
 
-Für alle API-Anfragen außer dem SSE-Endpunkt und dem HTML-Endpunkt für gerenderte Workflow-Definitionen ist Folgendes erforderlich:
+Für alle API-Anfragen außer der interaktiven Dokumentation, den SSE-Endpunkten und den HTML-Endpunkten für gerenderte Workflows ist Folgendes erforderlich:
 
 ```http
 Authorization: Bearer <BEARER_TOKEN>
 ```
 
 `GET /events/workflow/{workflowId}` ist öffentlich und benötigt kein Bearer-Token.
+`GET /` ist öffentlich und stellt eine durchsuchbare, interaktive API-Dokumentation ohne Bereich zum Ausführen von Endpunkten bereit.
 Auch `GET /workflowDefinition/html/{typeName}/{typeVersion}` ist öffentlich und gibt eine HTML-Seite zurück, die die gespeicherte Mermaid-Definition darstellt.
 `GET /workflow/html/{id}` stellt die gespeicherte Mermaid-Definition der Workflow-Instanz dar. Unter dem Mermaid-Titel erscheinen die Workflow-ID und der Gesamtstatus. Abgeschlossene Tasks und der `END`-Knoten eines abgeschlossenen Workflows erhalten ein Häkchen-Symbol; fehlerhafte Tasks und der `END`-Knoten eines fehlerhaften Workflows erhalten ein Warnsymbol. Fehlt der Workflow oder die passende Definition für Typ und Version, wird 404 zurückgegeben.
 
@@ -45,7 +46,8 @@ Das Vorlagenverzeichnis ist anfangs leer. Vorlagen werden durch `typeName` und d
 - `GET /workflowDefinition/{typeName}/{typeVersion}`
 - `GET /workflowDefinitions`
 - `POST /workflowDefinition`
-- `POST|PUT|PATCH /workflowDefinition/{typeName}/{typeVersion}`
+- `POST /workflowDefinition/{typeName}/{typeVersion}` zum Erstellen oder Ersetzen einer Workflow-Definition
+- `PATCH /workflowDefinition/{typeName}/{typeVersion}` zum Aktualisieren einer Workflow-Definition
 - `DELETE /workflowDefinition/{typeName}/{typeVersion}`
 
 Das Feld `definition` einer Vorlage enthält Mermaid-Flowchart-Text. Das Beispiel „simple-order“ ist in [`examples/simpleOrder/simpleOrder.mmd`](examples/simpleOrder/simpleOrder.mmd) definiert:
@@ -140,7 +142,7 @@ Der Stream sendet sofort den vollständigen Workflow-Status und erneut bei Ände
 
 ## API-Spezifikation
 
-`GET /meta` gibt das OpenAPI-JSON-Dokument zurück. Dafür ist ein Bearer-Token erforderlich.
+`GET /` liefert die interaktive API-Dokumentation; `GET /meta` gibt das OpenAPI-JSON-Dokument zurück. Für den JSON-Endpunkt ist ein Bearer-Token erforderlich.
 
 ## Worker-SDKs
 

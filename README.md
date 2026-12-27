@@ -28,13 +28,14 @@ MariaDB configuration is stored in `mariadb/config`, and database files are stor
 
 ## Authentication
 
-All API requests except the SSE endpoint and rendered workflow-definition HTML endpoint require:
+All API requests except the interactive documentation, SSE endpoint, and rendered workflow HTML endpoints require:
 
 ```http
 Authorization: Bearer <BEARER_TOKEN>
 ```
 
 `GET /events/workflow/{workflowId}` is public and does not require a bearer token.
+`GET /` is public and provides searchable, interactive API documentation without an endpoint execution panel.
 `GET /workflowDefinition/html/{typeName}/{typeVersion}` is also public and returns an HTML page that renders the stored Mermaid definition.
 `GET /workflow/html/{id}` renders the stored Mermaid definition for that workflow instance, with the workflow ID and overall state below the Mermaid title. Finished tasks and a finished workflow's `END` node get check icons; errored tasks and an errored workflow's `END` node get alert icons. It returns 404 if the workflow or its matching type/version definition is missing.
 
@@ -45,7 +46,8 @@ Templates are the initial empty definition registry. They are identified by `typ
 - `GET /workflowDefinition/{typeName}/{typeVersion}`
 - `GET /workflowDefinitions`
 - `POST /workflowDefinition`
-- `POST|PUT|PATCH /workflowDefinition/{typeName}/{typeVersion}`
+- `POST /workflowDefinition/{typeName}/{typeVersion}` to create or replace a workflow definition
+- `PATCH /workflowDefinition/{typeName}/{typeVersion}` to update a workflow definition
 - `DELETE /workflowDefinition/{typeName}/{typeVersion}`
 
 The template `definition` is Mermaid flowchart text. The simple-order example is defined in [`examples/simpleOrder/simpleOrder.mmd`](examples/simpleOrder/simpleOrder.mmd):
@@ -140,7 +142,7 @@ The stream immediately sends the complete workflow state and sends it again afte
 
 ## API specification
 
-`GET /meta` returns the OpenAPI JSON document. It requires bearer authentication.
+`GET /` serves the interactive API documentation, and `GET /meta` returns the OpenAPI JSON document. The JSON endpoint requires bearer authentication.
 
 ## Worker SDKs
 
