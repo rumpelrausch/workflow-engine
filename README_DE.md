@@ -35,7 +35,7 @@ Authorization: Bearer <BEARER_TOKEN>
 ```
 
 `GET /events/workflow/{workflowId}` ist öffentlich und benötigt kein Bearer-Token.
-`GET /` ist öffentlich und stellt eine durchsuchbare, interaktive API-Dokumentation ohne Bereich zum Ausführen von Endpunkten bereit.
+`GET /docs/api` ist öffentlich und stellt eine durchsuchbare, interaktive API-Dokumentation ohne Bereich zum Ausführen von Endpunkten bereit.
 Auch `GET /workflowDefinition/html/{typeName}/{typeVersion}` ist öffentlich und gibt eine HTML-Seite zurück, die die gespeicherte Mermaid-Definition darstellt.
 `GET /workflow/html/{id}` stellt die gespeicherte Mermaid-Definition der Workflow-Instanz dar. Unter dem Mermaid-Titel erscheinen die Workflow-ID und der Gesamtstatus. Abgeschlossene Tasks und der `END`-Knoten eines abgeschlossenen Workflows erhalten ein Häkchen-Symbol; fehlerhafte Tasks und der `END`-Knoten eines fehlerhaften Workflows erhalten ein Warnsymbol. Fehlt der Workflow oder die passende Definition für Typ und Version, wird 404 zurückgegeben.
 
@@ -142,7 +142,7 @@ Der Stream sendet sofort den vollständigen Workflow-Status und erneut bei Ände
 
 ## API-Spezifikation
 
-`GET /` liefert die interaktive API-Dokumentation; `GET /meta` gibt das OpenAPI-JSON-Dokument zurück. Für den JSON-Endpunkt ist ein Bearer-Token erforderlich.
+`GET /docs/api` liefert die interaktive API-Dokumentation; `GET /meta` gibt das OpenAPI-JSON-Dokument zurück. Für den JSON-Endpunkt ist ein Bearer-Token erforderlich.
 
 ## Worker-SDKs
 

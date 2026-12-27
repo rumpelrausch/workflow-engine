@@ -1,9 +1,11 @@
 require("dotenv").config();
 const express = require("express");
+const path = require("node:path");
 const { pool, initialize } = require("./db");
 const { parseWorkflowFilter } = require("./workflow-filter");
 const { renderWorkflowHtml } = require("./workflow-html");
 const { renderApiDocsHtml } = require("./api-docs");
+const { listMarkdownDocuments, renderHomePage, renderMarkdownPage } = require("./home-page");
 
 const app = express();
 app.disable("x-powered-by");
@@ -19,7 +21,10 @@ function pathParameter(name, schema) {
 }
 
 app.use((req, res, next) => {
-  if (req.method === "GET" && req.path === "/") {
+  if (req.method === "GET" && (req.path === "/" || /^\/docs\/[^/]+\.md$/.test(req.path))) {
+    return next();
+  }
+  if (req.method === "GET" && req.path === "/docs/api") {
     return next();
   }
   if (req.method === "GET" && /^\/events\/workflow\/[^/]+$/.test(req.path)) {
@@ -35,6 +40,17 @@ app.use((req, res, next) => {
     return res.status(401).json({ error: "unauthorized" });
   }
   next();
+});
+
+app.get("/", (req, res) => {
+  res.type("html").send(renderHomePage(path.join(__dirname, "../docs")));
+});
+
+app.get(/^\/docs\/([^/]+\.md)$/, (req, res) => {
+  const [document] = listMarkdownDocuments(path.join(__dirname, "../docs"))
+    .filter(item => item.fileName === req.params[0]);
+  if (!document) return res.sendStatus(404);
+  res.type("html").send(renderMarkdownPage(document));
 });
 
 function nowSeconds() {
@@ -145,7 +161,7 @@ const openapiSpec = {
   },
   security: [{ bearerAuth: [] }],
   paths: {
-    "/": {
+    "/docs/api": {
       get: {
         summary: "Interactive API documentation",
         description: "Browse the API description and endpoint schemas.",
@@ -400,7 +416,7 @@ const openapiSpec = {
   }
 };
 
-app.get("/", (req, res) => {
+app.get("/docs/api", (req, res) => {
   res.type("html").send(renderApiDocsHtml(openapiSpec));
 });
 
