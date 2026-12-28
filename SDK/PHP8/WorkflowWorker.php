@@ -15,6 +15,7 @@ final class WorkflowWorker
     private bool $stopped = false;
     private bool $oneShot = false;
     private int $processedTasks = 0;
+    private int $taskMethodInvocations = 0;
 
     public function __construct(
         string $apiUrl,
@@ -97,8 +98,11 @@ final class WorkflowWorker
         return $this;
     }
 
-    public function run(): void
+    public function run(?int $maxLoops = null): void
     {
+        if ($maxLoops !== null && $maxLoops < 0) {
+            throw new InvalidArgumentException('maxLoops must be a non-negative integer');
+        }
         if ($this->flowchart === null) {
             throw new LogicException('Initialize a workflow before running');
         }
@@ -113,7 +117,11 @@ final class WorkflowWorker
         }
 
         $this->stopped = false;
-        while (!$this->stopped) {
+        $invocationsAtStart = $this->taskMethodInvocations;
+        while (
+            !$this->stopped &&
+            ($maxLoops === null || $this->taskMethodInvocations - $invocationsAtStart < $maxLoops)
+        ) {
             $processedBeforeCycle = $this->processedTasks;
             try {
                 $didWork = $this->runCycle();
@@ -542,6 +550,7 @@ final class WorkflowWorker
     private function executeTask(string $workflowId, array $task, object $workflow): void
     {
         try {
+            $this->taskMethodInvocations++;
             $returned = ($this->methods[$task['id']])(json_encode($workflow, JSON_THROW_ON_ERROR));
             if (!is_string($returned)) {
                 throw new UnexpectedValueException('Task methods must return a JSON string');

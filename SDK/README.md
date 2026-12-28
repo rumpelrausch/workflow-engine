@@ -36,7 +36,7 @@ The current parser supports `flowchart`/`graph` directions, common node shapes, 
 | `assignMethod(taskId, functionOrCallable)` | direct | direct | Assign an implementation to a non-`END` task node. |
 | `isComplete()` | direct | direct | Return whether every task node has an assigned implementation. |
 | `setOneShot(enabled)` | direct | direct | When `true`, return from `run()` after one task result is persisted. |
-| `run()` | async; accepts optional `{ signal }` | blocking | Start polling and executing workflows. Node.js resolves on abort, `stop()`, or one-shot completion. PHP returns on `stop()` or one-shot completion. |
+| `run(maxLoops)` | async; accepts `{ signal, maxLoops }` | blocking; accepts `?int $maxLoops = null` | Start polling and executing workflows. `maxLoops` limits task method invocations for that call; omit it for unlimited polling. |
 | `stop()` | direct | direct | Request the polling loop to stop after its current operation. |
 
 Initialization, assignment, and `setOneShot` return the worker instance for chaining. Node.js exports `WorkflowApiError` with a `status` property; PHP exposes `WorkflowApiException` with `statusCode`.
@@ -94,10 +94,10 @@ worker.assignMethod("save", async () => JSON.stringify({
 }));
 
 if (!worker.isComplete()) throw new Error("Worker has missing task assignments");
-await worker.run();
+await worker.run(10);
 ```
 
-Workers load and validate their Mermaid definition from the workflow-definition API. See [Task callback signature](#task-callback-signature) for callback input, return fields, and decision behavior. Call `setOneShot(true)` to return from `run()` after one task result has been persisted. `run({ signal })` can also be stopped with an `AbortSignal` or by calling `stop()`.
+Workers load and validate their Mermaid definition from the workflow-definition API. See [Task callback signature](#task-callback-signature) for callback input, return fields, and decision behavior. Call `setOneShot(true)` to return from `run()` after one task result has been persisted. Node.js `run({ signal, maxLoops: 10 })` and PHP `$worker->run(10)` return normally after ten task method invocations; zero returns without invoking a method. Omitting `maxLoops` keeps polling until stopped. Node.js can also be stopped with an `AbortSignal` or by calling `stop()`.
 
 ## PHP 8
 
@@ -129,7 +129,7 @@ if (!$worker->isComplete()) {
 $worker->run();
 ```
 
-Workers load and validate their Mermaid definition from the workflow-definition API. See [Task callback signature](#task-callback-signature) for callback input, return fields, and decision behavior. Call `setOneShot(true)` to return after one task is processed, or `stop()` to end the polling loop.
+Workers load and validate their Mermaid definition from the workflow-definition API. See [Task callback signature](#task-callback-signature) for callback input, return fields, and decision behavior. Call `setOneShot(true)` to return after one task is processed, or pass a non-negative `maxLoops` to `run()` to return after that many task method invocations. Omit it to keep polling until `stop()` is called.
 
 ### Run PHP 8 tests in Docker
 

@@ -43,6 +43,7 @@ class WorkflowWorker {
     this.running = false;
     this.oneShot = false;
     this.processedTasks = 0;
+    this.taskMethodInvocations = 0;
   }
 
   async initializeFromApi(typeName, typeVersion) {
@@ -92,7 +93,10 @@ class WorkflowWorker {
     return this;
   }
 
-  async run({ signal } = {}) {
+  async run({ signal, maxLoops } = {}) {
+    if (maxLoops !== undefined && (!Number.isInteger(maxLoops) || maxLoops < 0)) {
+      throw new TypeError("maxLoops must be a non-negative integer");
+    }
     if (!this.flowchart) throw new Error("Initialize a workflow before running");
     if (!this.isComplete()) {
       const missing = this.flowchart.tasks
@@ -104,8 +108,13 @@ class WorkflowWorker {
 
     this.stopped = false;
     this.running = true;
+    const invocationsAtStart = this.taskMethodInvocations;
     try {
-      while (!this.stopped && !signal?.aborted) {
+      while (
+        !this.stopped &&
+        !signal?.aborted &&
+        (maxLoops === undefined || this.taskMethodInvocations - invocationsAtStart < maxLoops)
+      ) {
         let didWork = false;
         const processedBeforeCycle = this.processedTasks;
         try {
@@ -223,7 +232,9 @@ class WorkflowWorker {
   async #executeTask(workflowId, task, workflow) {
     let result;
     try {
-      const returned = await this.methods.get(task.id)(JSON.stringify(workflow));
+      const method = this.methods.get(task.id);
+      this.taskMethodInvocations++;
+      const returned = await method(JSON.stringify(workflow));
       if (typeof returned !== "string") throw new TypeError("Task methods must return a JSON string");
       result = JSON.parse(returned);
       if (!result || !["finished", "error"].includes(result.state)) {

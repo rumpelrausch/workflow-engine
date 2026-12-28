@@ -116,5 +116,6 @@ if (!$worker->isComplete()) {
     throw new RuntimeException('The simpleOrder workflow is missing task method assignments');
 }
 
-$worker->run();
+// Loops for max. 10 task invocations, then exits cleanly with exit code 0.
+$worker->run(10);
 ```

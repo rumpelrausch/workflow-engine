@@ -116,6 +116,20 @@ check($workflow->workflowState->noTask->state === 'skipped', 'Unselected task is
 check($workflow->filterValue1 === 'case-101', 'Workflow filter value is persisted');
 check($executedTasks === ['choose', 'yesTask', 'finish'], 'Only selected branch callbacks are executed');
 
+requestTestApi("$apiUrl/__reset", 'POST');
+$executedTasks = [];
+$worker->setOneShot(false);
+$worker->run(2);
+$workflow = requestTestApi("$apiUrl/__state");
+check($executedTasks === ['choose', 'yesTask'], 'maxLoops counts task method invocations, not duty cycles');
+check($workflow->state === 'running', 'Worker returns after maxLoops before the workflow is complete');
+check(!property_exists($workflow->workflowState, 'finish'), 'Tasks beyond maxLoops are left unprocessed');
+expectException(
+    InvalidArgumentException::class,
+    static fn() => $worker->run(-1),
+    'Negative maxLoops is rejected'
+);
+
 expectException(
     InvalidArgumentException::class,
     static fn() => (new WorkflowWorker($apiUrl, 'php-sdk-test-token'))->initializeFromApi('bad', 1),

@@ -275,6 +275,66 @@ test("worker creates, runs, and finishes an eligible task", async () => {
   assert.ok(calls.every(call => call.authorization === "Bearer test-token"));
 });
 
+test("run maxLoops stops after the requested number of task method invocations", async () => {
+  const definition = "flowchart TD\n  first --> second\n  second --> third\n  third --> END";
+  const workflow = {
+    id: 9,
+    typeName: "sample",
+    typeVersion: 1,
+    state: "idle",
+    workflowState: {}
+  };
+  const invocations = [];
+  const fetchImpl = withWorkflowDefinition(async (url, options) => {
+    const path = new URL(url).pathname;
+    if (path.startsWith("/workflowList/")) {
+      return new Response(JSON.stringify([workflow]), { status: 200 });
+    }
+    if (path === "/workflow/state/9/running") {
+      workflow.state = "running";
+      return new Response(null, { status: 204 });
+    }
+    const match = /^\/workflow\/tasks\/9\/([^/]+)(?:\/(running|finished))?$/.exec(path);
+    if (!match) throw new Error(`Unexpected request ${options.method} ${path}`);
+    const taskId = decodeURIComponent(match[1]);
+    if (options.method === "POST") {
+      workflow.workflowState[taskId] = {
+        state: "assigned",
+        updateDate: 1,
+        payload: JSON.parse(options.body).payload
+      };
+      return new Response(JSON.stringify(workflow), { status: 200 });
+    }
+    workflow.workflowState[taskId].state = match[2];
+    if (match[2] === "finished") {
+      workflow.workflowState[taskId].payload = JSON.parse(options.body).payload;
+      return new Response(JSON.stringify(workflow), { status: 200 });
+    }
+    return new Response(JSON.stringify(workflow), { status: 200 });
+  }, definition);
+  const worker = new WorkflowWorker({
+    apiUrl: "http://workflow.test",
+    token: "test-token",
+    fetchImpl
+  });
+  await worker.initializeFromApi("sample", 1);
+  for (const taskId of ["first", "second", "third"]) {
+    worker.assignMethod(taskId, () => {
+      invocations.push(taskId);
+      return JSON.stringify({ state: "finished" });
+    });
+  }
+
+  await worker.run({ maxLoops: 2 });
+
+  assert.deepEqual(invocations, ["first", "second"]);
+  assert.equal(worker.taskMethodInvocations, 2);
+  assert.equal(workflow.workflowState.third, undefined);
+  await worker.run({ maxLoops: 0 });
+  assert.deepEqual(invocations, ["first", "second"]);
+  await assert.rejects(worker.run({ maxLoops: -1 }), TypeError);
+});
+
 test("worker re-runs graph-ready tasks marked for retry without creating duplicates", async () => {
   const workflow = {
     id: 7,

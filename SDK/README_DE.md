@@ -36,7 +36,7 @@ Der Parser unterstützt derzeit die Richtungsangaben `flowchart` und `graph`, g�
 | `assignMethod(taskId, functionOrCallable)` | direkt | direkt | Weist einem Task-Knoten außer `END` eine Implementierung zu. |
 | `isComplete()` | direkt | direkt | Gibt zurück, ob für jeden Task-Knoten eine Implementierung zugewiesen wurde. |
 | `setOneShot(enabled)` | direkt | direkt | Bei `true` kehrt `run()` zurück, nachdem ein Task-Ergebnis gespeichert wurde. |
-| `run()` | asynchron; optional mit `{ signal }` | blockierend | Startet Abfrage und Ausführung der Workflows. Node.js wird bei Abbruch, `stop()` oder Abschluss im Einmalmodus aufgelöst. PHP kehrt bei `stop()` oder Abschluss im Einmalmodus zurück. |
+| `run(maxLoops)` | asynchron; akzeptiert `{ signal, maxLoops }` | blockierend; akzeptiert `?int $maxLoops = null` | Startet Abfrage und Ausführung der Workflows. `maxLoops` begrenzt die Task-Methodenaufrufe dieses Aufrufs; ohne Angabe läuft die Abfrage unbegrenzt. |
 | `stop()` | direkt | direkt | Fordert an, die Abfrageschleife nach dem aktuellen Vorgang zu beenden. |
 
 Initialisierung, Zuweisung und `setOneShot` geben die Worker-Instanz zurück und können verkettet werden. Node.js exportiert `WorkflowApiError` mit einer `status`-Eigenschaft; PHP stellt `WorkflowApiException` mit `statusCode` bereit.
@@ -94,10 +94,10 @@ worker.assignMethod("save", async () => JSON.stringify({
 }));
 
 if (!worker.isComplete()) throw new Error("Worker has missing task assignments");
-await worker.run();
+await worker.run(10);
 ```
 
-Worker laden und validieren ihre Mermaid-Definition über die Workflow-Definitions-API. Eingabe, Rückgabefelder und Entscheidungsverhalten sind unter [Signatur des Task-Callbacks](#signatur-des-task-callbacks) beschrieben. Mit `setOneShot(true)` kehrt `run()` zurück, nachdem ein Task-Ergebnis gespeichert wurde. `run({ signal })` kann auch mit einem `AbortSignal` oder durch Aufruf von `stop()` beendet werden.
+Worker laden und validieren ihre Mermaid-Definition über die Workflow-Definitions-API. Eingabe, Rückgabefelder und Entscheidungsverhalten sind unter [Signatur des Task-Callbacks](#signatur-des-task-callbacks) beschrieben. Mit `setOneShot(true)` kehrt `run()` zurück, nachdem ein Task-Ergebnis gespeichert wurde. Node.js `run({ signal, maxLoops: 10 })` und PHP `$worker->run(10)` kehren nach zehn Task-Methodenaufrufen regulär zurück; null beendet den Aufruf ohne Methodenaufruf. Ohne `maxLoops` wird bis zum Stoppen weiter abgefragt. Node.js kann außerdem mit einem `AbortSignal` oder durch Aufruf von `stop()` beendet werden.
 
 ## PHP 8
 
@@ -129,7 +129,7 @@ if (!$worker->isComplete()) {
 $worker->run();
 ```
 
-Worker laden und validieren ihre Mermaid-Definition über die Workflow-Definitions-API. Eingabe, Rückgabefelder und Entscheidungsverhalten sind unter [Signatur des Task-Callbacks](#signatur-des-task-callbacks) beschrieben. Mit `setOneShot(true)` kehrt `run()` nach Verarbeitung eines Tasks zurück; mit `stop()` wird die Abfrageschleife beendet.
+Worker laden und validieren ihre Mermaid-Definition über die Workflow-Definitions-API. Eingabe, Rückgabefelder und Entscheidungsverhalten sind unter [Signatur des Task-Callbacks](#signatur-des-task-callbacks) beschrieben. Mit `setOneShot(true)` kehrt `run()` nach Verarbeitung eines Tasks zurück. Eine nicht-negative `maxLoops`-Angabe lässt `run()` nach dieser Anzahl von Task-Methodenaufrufen regulär zurückkehren; ohne Angabe läuft die Abfrageschleife bis zum Aufruf von `stop()` weiter.
 
 ### PHP-8-Tests in Docker ausführen
 
