@@ -27,13 +27,15 @@ markdown.renderer.rules.html_block = (tokens, index, options, env) =>
 const pageStyles = `<style>
     body { font-family: sans-serif; }
     .container { max-width: 50rem; margin: 0 auto; }
+    .markdown-content { font-size: 1rem; }
     dd { margin-bottom: 1.5em; }
     dt { font-weight: bold; }
     .mermaid { border: 1px solid #ccc; padding: 16px; }
     .markdown-content ul, .markdown-content ol { padding-inline-start: 0; list-style-position: inside; }
     .markdown-content li { padding-inline-start: 1.5em; text-indent: -1.5em; }
     .markdown-content li > ul, .markdown-content li > ol { margin-inline-start: 0; }
-    .markdown-content pre:not(.mermaid) { background-color: #f7f7f7; }
+    .markdown-content pre:not(.mermaid) { background-color: #f7f7f7; padding: 1em; overflow-x: scroll; }
+    .markdown-content :not(pre) > code { font-size: 120%; color: #900000; }
     .hljs-comment, .hljs-quote { color: #6a737d; }
     .hljs-keyword, .hljs-selector-tag, .hljs-literal, .hljs-section { color: #d73a49; }
     .hljs-string, .hljs-doctag { color: #032f62; }
