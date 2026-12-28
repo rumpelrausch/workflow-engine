@@ -1,14 +1,23 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const MarkdownIt = require("markdown-it");
+const hljs = require("highlight.js/lib/core");
 const sanitizeHtml = require("sanitize-html");
+
+hljs.registerLanguage("javascript", require("highlight.js/lib/languages/javascript"));
+hljs.registerLanguage("php", require("highlight.js/lib/languages/php"));
 
 const markdown = new MarkdownIt({ html: true });
 const defaultFenceRenderer = markdown.renderer.rules.fence;
 markdown.renderer.rules.fence = (tokens, index, options, env, self) => {
   const token = tokens[index];
-  if (token.info.trim().split(/\s+/, 1)[0].toLowerCase() === "mermaid") {
+  const language = token.info.trim().split(/\s+/, 1)[0].toLowerCase();
+  if (language === "mermaid") {
     return `<pre class="mermaid">${escapeHtml(token.content)}</pre>\n`;
+  }
+  if (language === "php" || language === "js" || language === "javascript") {
+    const highlighted = hljs.highlight(token.content, { language }).value;
+    return `<pre><code class="hljs language-${language}">${highlighted}</code></pre>\n`;
   }
   return defaultFenceRenderer(tokens, index, options, env, self);
 };
@@ -25,6 +34,12 @@ const pageStyles = `<style>
     .markdown-content li { padding-inline-start: 1.5em; text-indent: -1.5em; }
     .markdown-content li > ul, .markdown-content li > ol { margin-inline-start: 0; }
     .markdown-content pre:not(.mermaid) { background-color: #f7f7f7; }
+    .hljs-comment, .hljs-quote { color: #6a737d; }
+    .hljs-keyword, .hljs-selector-tag, .hljs-literal, .hljs-section { color: #d73a49; }
+    .hljs-string, .hljs-doctag { color: #032f62; }
+    .hljs-number, .hljs-symbol, .hljs-bullet { color: #005cc5; }
+    .hljs-title, .hljs-name { color: #6f42c1; }
+    .hljs-variable, .hljs-attr { color: #e36209; }
   </style>`;
 
 function escapeHtml(value) {
@@ -76,12 +91,19 @@ ${documentLinks}
 }
 
 function renderMarkdownPage(document) {
-  const allowedTags = [...sanitizeHtml.defaults.allowedTags, "dl", "dt", "dd"];
+  const allowedTags = [...sanitizeHtml.defaults.allowedTags, "dl", "dt", "dd", "span"];
   const renderedMarkdown = sanitizeHtml(markdown.render(document.content), {
     allowedTags,
     allowedAttributes: {
       ...sanitizeHtml.defaults.allowedAttributes,
-      pre: ["class"]
+      code: ["class"],
+      pre: ["class"],
+      span: ["class"]
+    },
+    allowedClasses: {
+      code: ["hljs", /^language-(?:php|js|javascript)$/],
+      pre: ["mermaid"],
+      span: [/^hljs-/]
     }
   });
   return `<!doctype html>

@@ -45,7 +45,7 @@ test("escapes markdown heading text before adding it to the homepage", () => {
 test("renders markdown as HTML while sanitizing embedded markup", () => {
   const html = renderMarkdownPage({
     title: "Guide",
-    content: "# Guide\n\n**Bold text** and *italic text*\n\nA list:\n\n- first\n- second\n\n```js\nconst value = 1;\n```\n\n<dl><dt>Term</dt><dd>Definition _italic_ and **bold**</dd></dl>\n\n```mermaid\ngraph TD\n  A --> B\n```\n\n<script>alert(1)</script><img src=x onerror=alert(1)>"
+    content: "# Guide\n\n**Bold text** and *italic text*\n\nA list:\n\n- first\n- second\n\n```js\nconst value = 1;\n```\n\n```php\n<?php\nfunction greet($name) { return \"Hello \" . $name; }\n```\n\n<dl><dt>Term</dt><dd>Definition _italic_ and **bold**</dd></dl>\n\n```mermaid\ngraph TD\n  A --> B\n```\n\n<script>alert(1)</script><img src=x onerror=alert(1)>"
   });
 
   assert.match(html, /<h1>Guide<\/h1>/);
@@ -56,13 +56,17 @@ test("renders markdown as HTML while sanitizing embedded markup", () => {
   assert.match(html, /\.markdown-content li \{ padding-inline-start: 1\.5em; text-indent: -1\.5em; \}/);
   assert.match(html, /\.markdown-content li > ul, \.markdown-content li > ol \{ margin-inline-start: 0; \}/);
   assert.match(html, /\.markdown-content pre:not\(\.mermaid\) \{ background-color: #f7f7f7; \}/);
+  assert.match(html, /\.hljs-keyword, \.hljs-selector-tag, \.hljs-literal, \.hljs-section \{ color: #d73a49; \}/);
   assert.match(html, /\.mermaid \{ border: 1px solid #ccc; padding: 16px; \}/);
   assert.match(html, /dd \{ margin-bottom: 1\.5em; \}/);
   assert.match(html, /dt \{ font-weight: bold; \}/);
   assert.match(html, /<strong>Bold text<\/strong>/);
   assert.match(html, /<em>italic text<\/em>/);
   assert.match(html, /<ul>\n<li>first<\/li>\n<li>second<\/li>\n<\/ul>/);
-  assert.match(html, /<pre><code class="language-js">const value = 1;/);
+  assert.match(html, /<pre><code class="hljs language-js">/);
+  assert.match(html, /<code class="hljs language-js">/);
+  assert.match(html, /<code class="hljs language-php">/);
+  assert.match(html, /<span class="hljs-keyword">const<\/span>/);
   assert.match(html, /<dl><dt>Term<\/dt><dd>Definition <em>italic<\/em> and <strong>bold<\/strong><\/dd><\/dl>/);
   assert.match(html, /<pre class="mermaid">graph TD\n  A --&gt; B\n<\/pre>/);
   assert.match(html, /mermaid\.initialize\(\{ startOnLoad: false, securityLevel: "strict" \}\)/);
