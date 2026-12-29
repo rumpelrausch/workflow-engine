@@ -31,6 +31,11 @@ Each flowchart node (apart from `END`) must be assigned to an existing
 function / method / callable. The association uses the node name as task
 name.
 
+## Max. task run time
+Task association may define a maximum runtime for a task. The SDK will set
+the task state to "error" if this time is exceeded.<br>
+A possibly hanging process is _not_ terminated.
+
 ## Control flow
 The SDK is responsible for flow control:<br>
 Once the worker has associated all task methods it just calls the SDK
@@ -40,7 +45,7 @@ using the node/task association.
 
 The task invocation by the SDK is completely hidden from the
 worker code; A single worker instance may execute tasks from different
-workflow instances; 
+workflow instances;
 
 ## The `END` node
 Each workflow definition MUST contain an `END` node.<br>
@@ -72,8 +77,7 @@ require_once dirname(__DIR__, 3) . '/SDK/PHP8/WorkflowWorker.php';
 $worker = new WorkflowWorker(
   'http://...', // API URL
   '....',       // secret API bearer token
-  1000,         // poll interval [ms]
-  3             // max. number or entries to poll
+  1000         // poll interval [ms]
 );
 
 // SDK gets workflow definition from API
@@ -92,7 +96,8 @@ $worker->assignMethod(
       'state' => 'finished',
       'payload' => [ 'blah' => 'blubb']
     ]);
-  }
+  },
+  10 // max. runtime for this task [s]
 );
 
 $worker->assignMethod(
