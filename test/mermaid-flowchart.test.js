@@ -280,11 +280,10 @@ test("worker creates, runs, and finishes an eligible task", async t => {
     token: "test-token"
   });
   await worker.initializeFromApi("sample", 1);
-  worker.assignMethod("first", workflowJson => {
-    const state = JSON.parse(workflowJson);
-    assert.equal(state.state, "running");
-    assert.equal(state.workflowState.first.state, "running");
-    assert.deepEqual(state.workflowState.first.payload, {});
+  worker.assignMethod("first", workflowState => {
+    assert.equal(workflowState.state, "running");
+    assert.equal(workflowState.workflowState.first.state, "running");
+    assert.deepEqual(workflowState.workflowState.first.payload, {});
     return JSON.stringify({
       state: "finished",
       payload: { result: "ok" },
@@ -304,7 +303,7 @@ test("worker creates, runs, and finishes an eligible task", async t => {
   assert.ok(calls.every(call => call.authorization === "Bearer test-token"));
 });
 
-test("worker marks a running task that exceeds its default limit as an error", async t => {
+test("worker marks a running task that exceeds its assigned limit as an error", async t => {
   const originalNow = Date.now;
   Date.now = () => 161_000;
   const workflow = {
@@ -342,7 +341,7 @@ test("worker marks a running task that exceeds its default limit as an error", a
     await worker.initializeFromApi("sample", 1);
     worker.assignMethod("first", () => {
       throw new Error("expired task should not execute");
-    });
+    }, 60);
 
     await worker.run();
   } finally {
@@ -518,10 +517,9 @@ test("worker re-runs graph-ready tasks marked for retry without creating duplica
     token: "test-token"
   });
   await worker.initializeFromApi("sample", 1);
-  worker.assignMethod("first", workflowJson => {
-    const state = JSON.parse(workflowJson);
-    assert.equal(state.workflowState.first.state, "running");
-    assert.deepEqual(state.workflowState.first.payload, { attempt: 1 });
+  worker.assignMethod("first", workflowState => {
+    assert.equal(workflowState.workflowState.first.state, "running");
+    assert.deepEqual(workflowState.workflowState.first.payload, { attempt: 1 });
     return JSON.stringify({ state: "finished", payload: { attempt: 2 } });
   });
   await worker.run(1);

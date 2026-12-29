@@ -65,7 +65,7 @@ Main tasks:
 ### Signature of task functions/methods
 ```
 /**
-* @param string workflowState complete workflow JSON
+* @param object workflowState complete workflow state (object in Node.js, associative array in PHP 8)
 * @return string JSON
 * @throws
 */

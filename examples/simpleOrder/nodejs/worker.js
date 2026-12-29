@@ -8,13 +8,6 @@ require("dotenv").config({ path: path.join(__dirname, ".env") });
 const { WorkflowWorker } = require("../../../SDK/Nodejs/workflow-worker");
 const setTimeout = require("node:timers/promises").setTimeout;
 
-/**
- * @param {string} workflowStateJson
- */
-function readWorkflow(workflowStateJson) {
-  return JSON.parse(workflowStateJson);
-}
-
 function completed(payload = {}, additionalParams = {}) {
   return JSON.stringify({ state: "finished", payload, ...additionalParams });
 }
@@ -23,85 +16,77 @@ function completed(payload = {}, additionalParams = {}) {
  * @param {WorkflowWorker} worker
  */
 async function assignMethods(worker) {
-  worker.assignMethod("loadData", async (/** @type {any} */ workflowStateJson) => {
-    console.log("loadData", workflowStateJson);
-    const workflow = readWorkflow(workflowStateJson);
+  worker.assignMethod("loadData", async workflowState => {
+    console.log("loadData", workflowState);
     const order = {
       customer: "Example Customer",
       items: [{ sku: "BOOK-001", quantity: 2 }]
     };
-    console.log(`Loaded example order for workflow ${workflow.id}`);
+    console.log(`Loaded example order for workflow ${workflowState.id}`);
     await setTimeout(2000);
     return completed({ order });
   });
-  worker.assignMethod("logStart", async (/** @type {any} */ workflowStateJson) => {
-    console.log("logStart", workflowStateJson);
-    const workflow = readWorkflow(workflowStateJson);
-    console.log(`Started logging for workflow ${workflow.id}`);
+  worker.assignMethod("logStart", async workflowState => {
+    console.log("logStart", workflowState);
+    console.log(`Started logging for workflow ${workflowState.id}`);
     await setTimeout(2000);
     return completed();
   });
-  worker.assignMethod("createOrder", async (/** @type {any} */ workflowStateJson) => {
-    console.log("createOrder", workflowStateJson);
-    const workflow = readWorkflow(workflowStateJson);
-    const input = workflow.workflowState.loadData.payload.order;
-    const orderId = `SO-${workflow.id}`;
+  worker.assignMethod("createOrder", async workflowState => {
+    console.log("createOrder", workflowState);
+    const input = workflowState.workflowState.loadData.payload.order;
+    const orderId = `SO-${workflowState.id}`;
     console.log(`Created order ${orderId} for ${input.customer}`);
     await setTimeout(2000);
     return completed({ orderId, order: input }, {filterValue2: orderId});
   });
-  worker.assignMethod("determineDocType", async (/** @type {any} */ workflowStateJson) => {
-    console.log("determineDocType", workflowStateJson);
-    const workflow = readWorkflow(workflowStateJson);
-    const orderId = workflow.workflowState.createOrder.payload.orderId;
+  worker.assignMethod("determineDocType", async workflowState => {
+    console.log("determineDocType", workflowState);
+    const orderId = workflowState.workflowState.createOrder.payload.orderId;
     const docType = ['pdf','xml','txt'][Math.floor(Math.random() * 3)];
     console.log(`Selected ${docType} format for ${orderId}`);
     await setTimeout(2000);
     return completed({ documentType: docType }, { conditionResult: docType});
   });
-  worker.assignMethod("createOrderPdf", async (/** @type {any} */ workflowStateJson) => {
-    console.log("createOrderPdf", workflowStateJson);
-    const workflow = readWorkflow(workflowStateJson);
-    const orderId = workflow.workflowState.createOrder.payload.orderId;
+  worker.assignMethod("createOrderPdf", async workflowState => {
+    console.log("createOrderPdf", workflowState);
+    const orderId = workflowState.workflowState.createOrder.payload.orderId;
     const pdfPath = `orders/${orderId}.pdf`;
     // throw new Error('failed to create pdf');
     console.log(`Generated example PDF reference ${pdfPath}`);
     await setTimeout(2000);
     return completed({ orderId, pdfPath });
   });
-  worker.assignMethod("createOrderXml", async (/** @type {any} */ workflowStateJson) => {
-    console.log("createOrderXml", workflowStateJson);
-    const workflow = readWorkflow(workflowStateJson);
-    const orderId = workflow.workflowState.createOrder.payload.orderId;
+  worker.assignMethod("createOrderXml", async workflowState => {
+    console.log("createOrderXml", workflowState);
+    const orderId = workflowState.workflowState.createOrder.payload.orderId;
     const xmlPath = `orders/${orderId}.xml`;
     console.log(`Generated example XML reference ${xmlPath}`);
     await setTimeout(2000);
     return completed({ orderId, xmlPath });
   });
-  worker.assignMethod("createOrderTxt", async (/** @type {any} */ workflowStateJson) => {
-    console.log("createOrderTxt", workflowStateJson);
-    const workflow = readWorkflow(workflowStateJson);
-    const orderId = workflow.workflowState.createOrder.payload.orderId;
+  worker.assignMethod("createOrderTxt", async workflowState => {
+    console.log("createOrderTxt", workflowState);
+    const orderId = workflowState.workflowState.createOrder.payload.orderId;
     const txtPath = `orders/${orderId}.txt`;
     console.log(`Generated example TXT reference ${txtPath}`);
     await setTimeout(2000);
     return completed({ orderId, txtPath });
   });
-  worker.assignMethod("logFinished", async (/** @type {any} */ workflowStateJson) => {
-    console.log("logFinished", workflowStateJson);
-    const workflow = readWorkflow(workflowStateJson);
-    const orderId = workflow.workflowState.createOrder.payload.orderId;
-    const documentType = workflow.workflowState.determineDocType.conditionResult;
+  worker.assignMethod("logFinished", async workflowState => {
+    console.log("logFinished", workflowState);
+    const orderId = workflowState.workflowState.createOrder.payload.orderId;
+    const documentType = workflowState.workflowState.determineDocType.conditionResult;
     let documentPath;
     switch (documentType) {
       case "pdf":
-        documentPath = workflow.workflowState.createOrderPdf.payload.pdfPath;
+        documentPath = workflowState.workflowState.createOrderPdf.payload.pdfPath;
         break;
       case "xml":
-        documentPath = workflow.workflowState.createOrderXml.payload.xmlPath;
+        documentPath = workflowState.workflowState.createOrderXml.payload.xmlPath;
         break;
       case "txt":
-        documentPath = workflow.workflowState.createOrderTxt.payload.txtPath;
+        documentPath = workflowState.workflowState.createOrderTxt.payload.txtPath;
         break;
       default:
         throw new Error(`Unsupported document type: ${documentType}`);

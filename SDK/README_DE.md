@@ -33,7 +33,7 @@ Der Parser unterstützt derzeit die Richtungsangaben `flowchart` und `graph`, g�
 | --- | --- | --- | --- |
 | Konstruktor | `new WorkflowWorker(options)` | `new WorkflowWorker(apiUrl, token, pollIntervalMs = 1000, onError = null)` | Konfiguration des API-Zugriffs und des Abfrageintervalls. Node.js-Optionen: `apiUrl`, `token` und `pollIntervalMs`. |
 | `initializeFromApi(typeName, typeVersion)` | asynchron; muss abgewartet werden | direkt | Lädt und validiert die Mermaid-Definition des Typs über die API. |
-| `assignMethod(taskId, functionOrCallable, maxRunningSeconds = 60)` | direkt | direkt | Weist einem Task-Knoten außer `END` eine Implementierung und maximale Laufzeit zu. |
+| `assignMethod(taskId, functionOrCallable, maxRunningSeconds)` | direkt | direkt | Weist einem Task-Knoten außer `END` eine Implementierung und maximale Laufzeit zu. |
 | `isComplete()` | direkt | direkt | Gibt zurück, ob für jeden Task-Knoten eine Implementierung zugewiesen wurde. |
 | `run(maxLoops)` | asynchron; akzeptiert optionale nicht-negative Ganzzahl | blockierend; akzeptiert `?int $maxLoops = null` | Startet Abfrage und Ausführung der Workflows. `maxLoops` begrenzt die Task-Methodenaufrufe dieses Aufrufs; ohne Angabe läuft die Abfrage unbegrenzt. |
 | `stop()` | direkt | direkt | Fordert an, die Abfrageschleife nach dem aktuellen Vorgang zu beenden. |
@@ -43,16 +43,16 @@ Da `initializeFromApi()` eine HTTP-Anfrage ausführt, muss das Promise abgewarte
 
 ## Signatur des Task-Callbacks
 
-`assignMethod(taskId, callback)` bindet eine Funktion beziehungsweise Callable an einen Mermaid-Task. Das SDK ruft sie auf, nachdem der Task auf `running` gesetzt wurde, und übergibt eine JSON-Zeichenkette mit einer Momentaufnahme des vollständigen Workflows:
+`assignMethod(taskId, callback)` bindet eine Funktion beziehungsweise Callable an einen Mermaid-Task. Das SDK ruft sie auf, nachdem der Task auf `running` gesetzt wurde, und übergibt den vollständigen Workflowzustand als nativen Wert:
 
 ```text
-Node.js: (workflowStateJson: string) => string | Promise<string>
-PHP 8:   callable(string $workflowStateJson): string
+Node.js: (workflowState: object) => string | Promise<string>
+PHP 8:   callable(array $workflowState): string
 ```
 
-Die Eingabe kann geparst werden, um Workflow-Werte (`id`, `typeName`, `typeVersion`, `state`, `payload` und Filterwerte) sowie Ergebnisse vorheriger Tasks unter `workflowState` auszulesen. Jeder Task-Eintrag enthält `state`, `updateDate` und `payload`; bei Entscheidungstasks kann außerdem `conditionResult` vorhanden sein.
+Lies Workflow-Werte (`id`, `typeName`, `typeVersion`, `state`, `payload` und Filterwerte) sowie Ergebnisse vorheriger Tasks in der Eigenschaft `workflowState` aus. Jeder Task-Eintrag enthält `state`, `updateDate` und `payload`; bei Entscheidungstasks kann außerdem `conditionResult` vorhanden sein.
 
-`maxRunningSeconds` ist standardmäßig 60 und kann pro Task überschrieben werden. Das SDK vergleicht während der Abfrage und nach Rückkehr des Callbacks die aktuelle Zeit mit dem gespeicherten `updateDate` des Tasks. Bei Überschreitung wird der Status `error` mit `{"errorMessage":"Task exceeded max. run time (<limit> seconds)."}` gespeichert. Es wird kein Timer verwendet; ein laufender Callback wird daher nicht unterbrochen.
+`maxRunningSeconds` ist in Node.js standardmäßig 600 Sekunden und in PHP 8 60 Sekunden; der Wert kann pro Task überschrieben werden. Das SDK vergleicht während der Abfrage und nach Rückkehr des Callbacks die aktuelle Zeit mit dem gespeicherten `updateDate` des Tasks. Bei Überschreitung wird der Status `error` mit `{"errorMessage":"Task exceeded max. run time (<limit> seconds)."}` gespeichert. Es wird kein Timer verwendet; ein laufender Callback wird daher nicht unterbrochen.
 
 Der Callback muss eine JSON-Zeichenkette mit einem Objekt dieser Form zurückgeben:
 
@@ -82,11 +82,10 @@ const worker = new WorkflowWorker({
 });
 
 await worker.initializeFromApi("document-review", 1);
-worker.assignMethod("validate", async workflowStateJson => {
-  const workflow = JSON.parse(workflowStateJson);
+worker.assignMethod("validate", async workflowState => {
   return JSON.stringify({
     state: "finished",
-    payload: { valid: true, workflowId: workflow.id }
+    payload: { valid: true, workflowId: workflowState.id }
   });
 });
 worker.assignMethod("save", async () => JSON.stringify({
@@ -113,14 +112,13 @@ $worker = new WorkflowWorker(
 );
 
 $worker->initializeFromApi('document-review', 1);
-$worker->assignMethod('validate', static function (string $workflowStateJson): string {
-    $workflow = json_decode($workflowStateJson, true, 512, JSON_THROW_ON_ERROR);
+$worker->assignMethod('validate', static function (array $workflowState): string {
     return json_encode([
         'state' => 'finished',
-        'payload' => ['valid' => true]
+        'payload' => ['valid' => true, 'workflowId' => $workflowState['id']]
     ], JSON_THROW_ON_ERROR);
 });
-$worker->assignMethod('save', static fn(string $workflowStateJson): string =>
+$worker->assignMethod('save', static fn(array $workflowState): string =>
     json_encode(['state' => 'finished', 'payload' => ['saved' => true]], JSON_THROW_ON_ERROR)
 );
 

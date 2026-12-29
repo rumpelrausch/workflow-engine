@@ -71,9 +71,8 @@ expectException(
 );
 
 $executedTasks = [];
-$worker->assignMethod('choose', static function (string $workflowStateJson) use (&$executedTasks): string {
-    $workflow = json_decode($workflowStateJson, false, 512, JSON_THROW_ON_ERROR);
-    check($workflow->state === 'running', 'Decision callback receives the running workflow');
+$worker->assignMethod('choose', static function (array $workflowState) use (&$executedTasks): string {
+    check($workflowState['state'] === 'running', 'Decision callback receives the running workflow');
     $executedTasks[] = 'choose';
     return json_encode([
         'state' => 'finished',
@@ -82,9 +81,8 @@ $worker->assignMethod('choose', static function (string $workflowStateJson) use 
         'filterValue1' => 'case-101'
     ], JSON_THROW_ON_ERROR);
 });
-$worker->assignMethod('yesTask', static function (string $workflowStateJson) use (&$executedTasks): string {
-    $workflow = json_decode($workflowStateJson, false, 512, JSON_THROW_ON_ERROR);
-    check($workflow->workflowState->choose->conditionResult === 'yes', 'Selected branch receives decision result');
+$worker->assignMethod('yesTask', static function (array $workflowState) use (&$executedTasks): string {
+    check($workflowState['workflowState']['choose']['conditionResult'] === 'yes', 'Selected branch receives decision result');
     $executedTasks[] = 'yesTask';
     return json_encode(['state' => 'finished', 'payload' => ['processed' => true]], JSON_THROW_ON_ERROR);
 });
@@ -92,9 +90,8 @@ $worker->assignMethod('noTask', static function () use (&$executedTasks): string
     $executedTasks[] = 'noTask';
     return json_encode(['state' => 'finished', 'payload' => []], JSON_THROW_ON_ERROR);
 });
-$worker->assignMethod('finish', static function (string $workflowStateJson) use (&$executedTasks): string {
-    $workflow = json_decode($workflowStateJson, false, 512, JSON_THROW_ON_ERROR);
-    check($workflow->workflowState->noTask->state === 'skipped', 'Unselected branch is marked skipped');
+$worker->assignMethod('finish', static function (array $workflowState) use (&$executedTasks): string {
+    check($workflowState['workflowState']['noTask']['state'] === 'skipped', 'Unselected branch is marked skipped');
     $executedTasks[] = 'finish';
     return json_encode(['state' => 'finished', 'payload' => ['complete' => true]], JSON_THROW_ON_ERROR);
 });

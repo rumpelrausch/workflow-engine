@@ -84,7 +84,7 @@ $worker->initializeFromApi(
 
 $worker->assignMethod(
   'doSomething',
-  static function(string $workflowStateJson): string {
+  static function(array $workflowState): string {
     // ... perform task business logics
 
     // 'payload' is stored as state JSON and is available to the next tasks
@@ -97,7 +97,7 @@ $worker->assignMethod(
 
 $worker->assignMethod(
   'doAnotherThing',
-  static function(string $workflowStateJson): string {
+  static function(array $workflowState): string {
     // ... perform task business logics
 
     /**

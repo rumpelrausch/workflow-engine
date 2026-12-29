@@ -566,7 +566,13 @@ final class WorkflowWorker
                 throw new RuntimeException("Running task \"{$task['id']}\" has no valid updateDate");
             }
             $this->taskMethodInvocations++;
-            $returned = ($this->methods[$task['id']]['method'])(json_encode($workflow, JSON_THROW_ON_ERROR));
+            $workflowState = json_decode(
+                json_encode($workflow, JSON_THROW_ON_ERROR),
+                true,
+                512,
+                JSON_THROW_ON_ERROR
+            );
+            $returned = ($this->methods[$task['id']]['method'])($workflowState);
             $timeoutMessage = $this->taskTimeoutMessage($task['id'], $runningTaskState);
             if ($timeoutMessage !== null) {
                 throw new RuntimeException($timeoutMessage);

@@ -244,7 +244,7 @@ class WorkflowWorker {
         throw new Error(`Running task "${task.id}" has no valid updateDate`);
       }
       this.taskMethodInvocations++;
-      const returned = await assignment.method(JSON.stringify(workflow));
+      const returned = await assignment.method(workflow);
       const timeoutMessage = this.#taskTimeoutMessage(task.id, runningTaskState);
       if (timeoutMessage) throw new Error(timeoutMessage);
       if (typeof returned !== "string") throw new TypeError("Task methods must return a JSON string");
