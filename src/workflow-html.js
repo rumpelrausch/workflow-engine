@@ -12,6 +12,7 @@ function renderWorkflowHtml(definition, workflowState = {}, workflowId = null, w
     if (!/^[A-Za-z0-9_][A-Za-z0-9_-]*$/.test(taskId) || taskId === "END") continue;
     if (taskState.state === "finished") taskClasses.push(`class ${taskId} workflowTaskStatusFinished`);
     if (taskState.state === "error") taskClasses.push(`class ${taskId} workflowTaskStatusError`);
+    if (taskState.state === "running") taskClasses.push(`class ${taskId} workflowTaskStatusRunning`);
     if (taskState.state === "skipped") taskClasses.push(`class ${taskId} workflowTaskStatusSkipped`);
   }
   if (workflowOverallState === "finished") taskClasses.push("class END workflowTaskStatusFinished");
@@ -20,6 +21,7 @@ function renderWorkflowHtml(definition, workflowState = {}, workflowId = null, w
     definition,
     "classDef workflowTaskStatusFinished fill:#e6f4ea,stroke:#188038,stroke-width:2px",
     "classDef workflowTaskStatusError fill:#fce8e6,stroke:#b3261e,stroke-width:2px",
+    "classDef workflowTaskStatusRunning fill:#e8f0fe,stroke:#1a73e8,stroke-width:2px",
     "classDef workflowTaskStatusSkipped fill:#f1f3f4,stroke:#80868b,stroke-width:2px,stroke-dasharray: 5 5",
     ...taskClasses
   ].join("\n");
@@ -72,17 +74,20 @@ function renderWorkflowHtml(definition, workflowState = {}, workflowId = null, w
       : definition;
     try {
       await mermaid.run({ nodes: [diagram] });
-      for (const node of diagram.querySelectorAll("g.workflowTaskStatusFinished, g.workflowTaskStatusError, g.workflowTaskStatusSkipped")) {
+      for (const node of diagram.querySelectorAll("g.workflowTaskStatusFinished, g.workflowTaskStatusError, g.workflowTaskStatusRunning, g.workflowTaskStatusSkipped")) {
         const state = node.classList.contains("workflowTaskStatusFinished")
           ? "finished"
-          : node.classList.contains("workflowTaskStatusSkipped") ? "skipped" : "error";
+          : node.classList.contains("workflowTaskStatusSkipped") ? "skipped"
+            : node.classList.contains("workflowTaskStatusRunning") ? "running" : "error";
         const bounds = node.getBBox();
         const badge = document.createElementNS("http://www.w3.org/2000/svg", "g");
         badge.setAttribute("class", "workflow-task-status");
         badge.setAttribute("role", "img");
-        const label = state === "finished" ? "check" : state === "error" ? "alert" : "skipped";
+        const label = state === "finished" ? "check"
+          : state === "error" ? "alert" : state === "skipped" ? "skipped" : "running";
         badge.setAttribute("aria-label", label);
-        badge.setAttribute("transform", \`translate(\${bounds.x + bounds.width - 22},\${bounds.y + 2})\`);
+        const rightOffset = state === "running" ? 23 : 22;
+        badge.setAttribute("transform", \`translate(\${bounds.x + bounds.width - rightOffset},\${bounds.y + 2})\`);
         if (state === "finished") {
           const circle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
           circle.setAttribute("cx", "11");
@@ -111,7 +116,7 @@ function renderWorkflowHtml(definition, workflowState = {}, workflowId = null, w
           line.setAttribute("stroke-width", "2");
           line.setAttribute("stroke-linecap", "round");
           badge.append(line);
-        } else {
+        } else if (state === "error") {
           const triangle = document.createElementNS("http://www.w3.org/2000/svg", "path");
           triangle.setAttribute("d", "M11 1L21 20H1Z");
           triangle.setAttribute("fill", "#b3261e");
@@ -129,6 +134,23 @@ function renderWorkflowHtml(definition, workflowState = {}, workflowId = null, w
           alertDot.setAttribute("r", "1");
           alertDot.setAttribute("fill", "#ffffff");
           badge.append(alertDot);
+        } else {
+          const cog = document.createElementNS("http://www.w3.org/2000/svg", "g");
+          cog.setAttribute("class", "workflow-task-cog");
+          const gear = document.createElementNS("http://www.w3.org/2000/svg", "path");
+          gear.setAttribute("d", "M19.14 12.94c.04-.31.06-.63.06-.94s-.02-.63-.06-.94l2.03-1.58c.18-.14.23-.39.12-.59l-1.92-3.32c-.11-.2-.35-.28-.57-.2l-2.39.96c-.5-.38-1.03-.69-1.62-.94l-.36-2.54A.5.5 0 0 0 14 2.5h-4a.5.5 0 0 0-.43.34L9.21 5.38c-.59.25-1.12.56-1.62.94L5.2 5.36a.5.5 0 0 0-.57.2L2.71 8.88a.5.5 0 0 0 .12.59l2.03 1.58c-.04.31-.06.63-.06.94s.02.63.06.94l-2.03 1.58a.5.5 0 0 0-.12.59l1.92 3.32c.11.2.35.28.57.2l2.39-.96c.5.38 1.03.69 1.62.94l.36 2.54c.03.22.23.39.43.39h4c.2 0 .4-.17.43-.39l.36-2.54c.59-.25 1.12-.56 1.62-.94l2.39.96c.22.09.46 0 .57-.2l1.92-3.32a.5.5 0 0 0-.12-.59zM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z");
+          gear.setAttribute("transform", "translate(-1 -1)");
+          gear.setAttribute("fill", "#1a73e8");
+          cog.append(gear);
+          const rotation = document.createElementNS("http://www.w3.org/2000/svg", "animateTransform");
+          rotation.setAttribute("attributeName", "transform");
+          rotation.setAttribute("type", "rotate");
+          rotation.setAttribute("from", "0 11 11");
+          rotation.setAttribute("to", "360 11 11");
+          rotation.setAttribute("dur", "3s");
+          rotation.setAttribute("repeatCount", "indefinite");
+          cog.append(rotation);
+          badge.append(cog);
         }
         const title = document.createElementNS("http://www.w3.org/2000/svg", "title");
         title.textContent = label;

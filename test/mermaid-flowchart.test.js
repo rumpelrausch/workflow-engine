@@ -142,10 +142,11 @@ test("renders status labels for finished and errored tasks", () => {
 
   assert.match(html, /class first workflowTaskStatusFinished/);
   assert.match(html, /class second workflowTaskStatusError/);
-  assert.match(html, /state === "finished" \? "check" : state === "error" \? "alert" : "skipped"/);
+  assert.match(html, /state === "finished" \? "check"/);
+  assert.match(html, /state === "error" \? "alert" : state === "skipped" \? "skipped" : "running"/);
   assert.match(html, /M6 11l3 3 6-7/);
   assert.match(html, /M11 1L21 20H1Z/);
-  assert.match(html, /bounds\.x \+ bounds\.width - 22/);
+  assert.match(html, /state === "running" \? 23 : 22/);
   assert.match(html, /bounds\.y \+ 2/);
 });
 
@@ -156,8 +157,28 @@ test("renders skipped tasks with a muted status indicator", () => {
 
   assert.match(html, /class first workflowTaskStatusSkipped/);
   assert.match(html, /workflowTaskStatusSkipped fill:#f1f3f4/);
-  assert.match(html, /"workflowTaskStatusSkipped"\) \? "skipped" : "error"/);
-  assert.match(html, /"finished" \? "check" : state === "error" \? "alert" : "skipped"/);
+  assert.match(html, /"workflowTaskStatusSkipped"\) \? "skipped"/);
+  assert.match(html, /"workflowTaskStatusRunning"\) \? "running" : "error"/);
+  assert.match(html, /"finished" \? "check"/);
+});
+
+test("renders running tasks with a blue cog badge and rotation animation", () => {
+  const html = renderWorkflowHtml("flowchart TD\n runningTask --> END", {
+    runningTask: { state: "running" }
+  });
+
+  assert.match(html, /class runningTask workflowTaskStatusRunning/);
+  assert.match(html, /workflowTaskStatusRunning fill:#e8f0fe,stroke:#1a73e8,stroke-width:2px/);
+  assert.match(html, /workflowTaskStatusRunning, g\.workflowTaskStatusSkipped/);
+  assert.match(html, /class", "workflow-task-cog"/);
+  assert.match(html, /state === "running" \? 23 : 22/);
+  assert.match(html, /rotation\.setAttribute\("from", "0 11 11"\)/);
+  assert.match(html, /rotation\.setAttribute\("to", "360 11 11"\)/);
+  assert.match(html, /rotation\.setAttribute\("dur", "3s"\)/);
+  assert.match(html, /rotation\.setAttribute\("repeatCount", "indefinite"\)/);
+  assert.match(html, /gear\.setAttribute\("transform", "translate\(-1 -1\)"\)/);
+  assert.match(html, /gear\.setAttribute\("fill", "#1a73e8"\)/);
+  assert.doesNotMatch(html, /circle\.setAttribute\("fill", "#1a73e8"\)/);
 });
 
 test("uses only the title declared in Mermaid frontmatter", () => {
