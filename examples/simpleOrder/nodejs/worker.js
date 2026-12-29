@@ -24,7 +24,6 @@ async function createWorker(config = {}) {
     apiUrl: config.apiUrl || process.env.WORKFLOW_API_URL,
     token: config.token || process.env.BEARER_TOKEN,
     pollIntervalMs: Number(config.pollIntervalMs ?? process.env.WORKFLOW_POLL_INTERVAL_MS),
-    maxEntries: Number(config.maxEntries ?? process.env.WORKFLOW_MAX_ENTRIES),
     fetchImpl: config.fetchImpl
   });
 

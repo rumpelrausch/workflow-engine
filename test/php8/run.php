@@ -61,7 +61,7 @@ expectException(
     'Empty token is rejected'
 );
 
-$worker = (new WorkflowWorker($apiUrl, 'php-sdk-test-token', 1, 10))
+$worker = (new WorkflowWorker($apiUrl, 'php-sdk-test-token', 1))
     ->initializeFromApi('sample', 1);
 check(!$worker->isComplete(), 'Worker is incomplete before task assignment');
 expectException(

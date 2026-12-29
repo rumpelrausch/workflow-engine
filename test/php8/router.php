@@ -69,6 +69,14 @@ if ($method === 'GET' && count($segments) === 3 && $segments[0] === 'workflowDef
 }
 
 if ($method === 'GET' && count($segments) === 3 && $segments[0] === 'workflowList') {
+    $expectedFilter = "typeName eq 'sample' and typeVersion eq 1 and (state eq 'idle' or state eq 'running')";
+    if (
+        $segments[1] !== 'maxEntries' ||
+        $segments[2] !== '100' ||
+        ($_GET['$filter'] ?? null) !== $expectedFilter
+    ) {
+        respond(422, ['error' => 'unexpected workflow-list filter']);
+    }
     $workflow = readWorkflow();
     respond(200, in_array($workflow->state, ['idle', 'running'], true) ? [$workflow] : []);
 }

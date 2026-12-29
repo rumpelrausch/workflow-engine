@@ -31,7 +31,7 @@ Der Parser unterstützt derzeit die Richtungsangaben `flowchart` und `graph`, g�
 
 | Methode | Node.js | PHP 8 | Zweck |
 | --- | --- | --- | --- |
-| Konstruktor | `new WorkflowWorker(options)` | `new WorkflowWorker(apiUrl, token, pollIntervalMs = 1000, maxEntries = 100, onError = null)` | Konfiguration des API-Zugriffs, des Abfrageintervalls, des Limits der Workflow-Liste und eines optionalen Fehler-Callbacks. Node.js-Optionen: `apiUrl`, `token`, `pollIntervalMs`, `maxEntries`, `fetchImpl` und `onError`. |
+| Konstruktor | `new WorkflowWorker(options)` | `new WorkflowWorker(apiUrl, token, pollIntervalMs = 1000, onError = null)` | Konfiguration des API-Zugriffs, des Abfrageintervalls und eines optionalen Fehler-Callbacks. Node.js-Optionen: `apiUrl`, `token`, `pollIntervalMs`, `fetchImpl` und `onError`. |
 | `initializeFromApi(typeName, typeVersion)` | asynchron; muss abgewartet werden | direkt | Lädt und validiert die Mermaid-Definition des Typs über die API. |
 | `assignMethod(taskId, functionOrCallable)` | direkt | direkt | Weist einem Task-Knoten außer `END` eine Implementierung zu. |
 | `isComplete()` | direkt | direkt | Gibt zurück, ob für jeden Task-Knoten eine Implementierung zugewiesen wurde. |
@@ -140,4 +140,4 @@ Führe die PHP-SDK-Tests vom Repository-Hauptverzeichnis aus. Sie verwenden eine
 
 ## Ablauf eines Worker-Zyklus
 
-Worker fragen die Workflow-Liste für den konfigurierten `typeName` und `typeVersion` ab, beschränkt auf Instanzen mit Status `idle` oder `running`, wobei laufende Workflows Vorrang haben. Sie erstellen nur Tasks, deren Graph-Voraussetzungen erfüllt sind, verwenden den Task-Erstellungsendpunkt zur Koordination konkurrierender Worker, setzen Tasks auf `running`, rufen die zugewiesene Methode auf und speichern deren Status und Payload. Tasks mit Status `retry` werden erneut ausgeführt, sobald sie im Graph ausführbar sind; wird ein fehlerhafter Task auf `retry` gesetzt, wird der Workflow reaktiviert. Das SDK setzt Workflow-Instanzen bei Bedarf auf `running`, `finished` oder `error`. `maxEntries` begrenzt jede Abfrage (Standardwert 100); erhöhe den Wert im Konstruktor, wenn aktive Workflows älter als die neuesten Einträge sein können.
+Worker fragen bis zu 100 Workflow-Listeneinträge für den konfigurierten `typeName` und `typeVersion` ab, beschränkt auf Instanzen mit Status `idle` oder `running`, wobei laufende Workflows Vorrang haben. Sie erstellen nur Tasks, deren Graph-Voraussetzungen erfüllt sind, verwenden den Task-Erstellungsendpunkt zur Koordination konkurrierender Worker, setzen Tasks auf `running`, rufen die zugewiesene Methode auf und speichern deren Status und Payload. Tasks mit Status `retry` werden erneut ausgeführt, sobald sie im Graph ausführbar sind; wird ein fehlerhafter Task auf `retry` gesetzt, wird der Workflow reaktiviert. Das SDK setzt Workflow-Instanzen bei Bedarf auf `running`, `finished` oder `error`.

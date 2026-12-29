@@ -31,7 +31,7 @@ The current parser supports `flowchart`/`graph` directions, common node shapes, 
 
 | Method | Node.js | PHP 8 | Purpose |
 | --- | --- | --- | --- |
-| Construct | `new WorkflowWorker(options)` | `new WorkflowWorker(apiUrl, token, pollIntervalMs = 1000, maxEntries = 100, onError = null)` | Configure API access, poll interval, workflow-list limit, and optional error callback. Node.js options are `apiUrl`, `token`, `pollIntervalMs`, `maxEntries`, `fetchImpl`, and `onError`. |
+| Construct | `new WorkflowWorker(options)` | `new WorkflowWorker(apiUrl, token, pollIntervalMs = 1000, onError = null)` | Configure API access, poll interval, and optional error callback. Node.js options are `apiUrl`, `token`, `pollIntervalMs`, `fetchImpl`, and `onError`. |
 | `initializeFromApi(typeName, typeVersion)` | async; must be awaited | direct | Load and validate the type's Mermaid definition from the API. |
 | `assignMethod(taskId, functionOrCallable)` | direct | direct | Assign an implementation to a non-`END` task node. |
 | `isComplete()` | direct | direct | Return whether every task node has an assigned implementation. |
@@ -140,4 +140,4 @@ From the repository root, run the PHP SDK tests with a fake workflow API; this d
 
 ## Duty cycle
 
-Workers poll the workflow list for their configured `typeName` and `typeVersion`, limited to `idle` and `running` instances, prioritizing `running` workflows. They create only graph-ready tasks, use the task-creation endpoint to coordinate competing workers, mark tasks running, invoke the assigned method, and persist its returned state and payload. Tasks marked `retry` are re-run when graph-ready; setting a task to `retry` from `error` reactivates its workflow. Workflow instances are marked `running`, `finished`, or `error` by the SDK as appropriate. `maxEntries` limits each poll (default 100); increase it in the constructor if the active workflows may be older than the newest entries.
+Workers poll up to 100 workflow-list entries for their configured `typeName` and `typeVersion`, limited to `idle` and `running` instances, prioritizing `running` workflows. They create only graph-ready tasks, use the task-creation endpoint to coordinate competing workers, mark tasks running, invoke the assigned method, and persist its returned state and payload. Tasks marked `retry` are re-run when graph-ready; setting a task to `retry` from `error` reactivates its workflow. Workflow instances are marked `running`, `finished`, or `error` by the SDK as appropriate.

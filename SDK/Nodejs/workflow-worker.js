@@ -11,11 +11,12 @@ class WorkflowApiError extends Error {
 }
 
 class WorkflowWorker {
+  static #DEFAULT_POLL_INTERVAL_MS = 1000;
+
   constructor({
     apiUrl,
     token,
-    pollIntervalMs = 1000,
-    maxEntries = 100,
+    pollIntervalMs = WorkflowWorker.#DEFAULT_POLL_INTERVAL_MS,
     fetchImpl = globalThis.fetch,
     onError = error => console.error(error)
   }) {
@@ -24,15 +25,11 @@ class WorkflowWorker {
     if (!Number.isInteger(pollIntervalMs) || pollIntervalMs < 1) {
       throw new TypeError("pollIntervalMs must be a positive integer");
     }
-    if (!Number.isInteger(maxEntries) || maxEntries < 1) {
-      throw new TypeError("maxEntries must be a positive integer");
-    }
     if (typeof fetchImpl !== "function") throw new TypeError("A fetch implementation is required");
 
     this.apiUrl = apiUrl.replace(/\/+$/, "");
     this.token = token;
     this.pollIntervalMs = pollIntervalMs;
-    this.maxEntries = maxEntries;
     this.fetch = fetchImpl;
     this.onError = onError;
     this.typeName = null;
@@ -129,7 +126,7 @@ class WorkflowWorker {
       `typeName eq '${escapedTypeName}' and typeVersion eq ${this.typeVersion} and (state eq 'idle' or state eq 'running')`
     );
     const workflows = await this.#request(
-      `/workflowList/maxEntries/${this.maxEntries}?%24filter=${filter}`
+      `/workflowList/maxEntries/100?%24filter=${filter}`
     );
     if (!Array.isArray(workflows)) throw new Error("Workflow list API response must be an array");
 

@@ -3,10 +3,11 @@ declare(strict_types=1);
 
 final class WorkflowWorker
 {
+    private const DEFAULT_POLL_INTERVAL_MS = 1000;
+
     private string $apiUrl;
     private string $token;
     private int $pollIntervalMs;
-    private int $maxEntries;
     private $onError;
     private ?array $flowchart = null;
     private ?string $typeName = null;
@@ -18,8 +19,7 @@ final class WorkflowWorker
     public function __construct(
         string $apiUrl,
         string $token,
-        int $pollIntervalMs = 1000,
-        int $maxEntries = 100,
+        int $pollIntervalMs = self::DEFAULT_POLL_INTERVAL_MS,
         ?callable $onError = null
     ) {
         if ($apiUrl === '') {
@@ -28,14 +28,13 @@ final class WorkflowWorker
         if ($token === '') {
             throw new InvalidArgumentException('token is required');
         }
-        if ($pollIntervalMs < 1 || $maxEntries < 1) {
-            throw new InvalidArgumentException('pollIntervalMs and maxEntries must be positive');
+        if ($pollIntervalMs < 1) {
+            throw new InvalidArgumentException('pollIntervalMs must be positive');
         }
 
         $this->apiUrl = rtrim($apiUrl, '/');
         $this->token = $token;
         $this->pollIntervalMs = $pollIntervalMs;
-        $this->maxEntries = $maxEntries;
         $this->onError = $onError;
         if ($this->onError === null) {
             $this->onError = static function (Throwable $error): void {
@@ -398,7 +397,7 @@ final class WorkflowWorker
         $filterExpression = "typeName eq '$escapedTypeName' and typeVersion eq $this->typeVersion and (state eq 'idle' or state eq 'running')";
         $filter = rawurlencode($filterExpression);
         $workflows = $this->request(
-            '/workflowList/maxEntries/' . $this->maxEntries . '?%24filter=' . $filter
+            '/workflowList/maxEntries/100?%24filter=' . $filter
         );
         if (!is_array($workflows)) {
             throw new RuntimeException('Workflow list API response must be an array');
