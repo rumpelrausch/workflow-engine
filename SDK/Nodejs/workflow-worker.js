@@ -129,9 +129,8 @@ class WorkflowWorker {
     const filter = encodeURIComponent(
       `typeName eq '${escapedTypeName}' and typeVersion eq ${this.typeVersion} and (state eq 'idle' or state eq 'running')`
     );
-    const workflows = await this.#request(
-      `/workflowList/maxEntries/100?%24filter=${filter}`
-    );
+    const url = `/workflowList/maxEntries/100?%24filter=${filter}`;
+    const workflows = await this.#request(url);
     if (!Array.isArray(workflows)) throw new Error("Workflow list API response must be an array");
 
     workflows.sort((left, right) =>

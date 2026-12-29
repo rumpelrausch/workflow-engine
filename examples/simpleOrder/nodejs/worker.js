@@ -17,17 +17,10 @@ function completed(payload = {}, additionalParams = {}) {
   return JSON.stringify({ state: "finished", payload, ...additionalParams });
 }
 
-async function createWorker(config = {}) {
-  const typeName = config.typeName || process.env.WORKFLOW_TYPE_NAME;
-  const typeVersion = Number(config.typeVersion ?? process.env.WORKFLOW_TYPE_VERSION);
-  const worker = new WorkflowWorker({
-    apiUrl: config.apiUrl || process.env.WORKFLOW_API_URL,
-    token: config.token || process.env.BEARER_TOKEN,
-    pollIntervalMs: Number(config.pollIntervalMs ?? process.env.WORKFLOW_POLL_INTERVAL_MS),
-    fetchImpl: config.fetchImpl
-  });
-
-  await worker.initializeFromApi(typeName, typeVersion);
+/**
+ * @param {WorkflowWorker} worker
+ */
+async function assignMethods(worker) {
   worker.assignMethod("loadData", async (/** @type {any} */ workflowStateJson) => {
     console.log("loadData", workflowStateJson);
     const workflow = readWorkflow(workflowStateJson);
@@ -119,15 +112,21 @@ async function createWorker(config = {}) {
   if (!worker.isComplete()) {
     throw new Error("The simpleOrder workflow is missing task method assignments");
   }
-  return worker;
 }
 
 async function main() {
-  const worker = await createWorker();
+  const worker = new WorkflowWorker({
+    apiUrl: process.env.WORKFLOW_API_URL,
+    token: process.env.BEARER_TOKEN,
+    pollIntervalMs: Number(process.env.WORKFLOW_POLL_INTERVAL_MS),
+    fetchImpl: undefined
+  });
+  await worker.initializeFromApi(process.env.WORKFLOW_TYPE_NAME, Number(process.env.WORKFLOW_TYPE_VERSION));
+  await assignMethods(worker)
   process.once("SIGINT", () => worker.stop());
   process.once("SIGTERM", () => worker.stop());
   console.log(`Polling for ${process.env.WORKFLOW_TYPE_NAME} workflows`);
-  await worker.run();
+  await worker.run(1);
 }
 
 if (require.main === module) {
@@ -136,5 +135,3 @@ if (require.main === module) {
     process.exitCode = 1;
   });
 }
-
-module.exports = { createWorker };
