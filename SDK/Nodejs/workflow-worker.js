@@ -16,22 +16,20 @@ class WorkflowWorker {
   constructor({
     apiUrl,
     token,
-    pollIntervalMs = WorkflowWorker.#DEFAULT_POLL_INTERVAL_MS,
-    fetchImpl = globalThis.fetch,
-    onError = error => console.error(error)
+    pollIntervalMs = WorkflowWorker.#DEFAULT_POLL_INTERVAL_MS
   }) {
     if (typeof apiUrl !== "string" || !apiUrl.trim()) throw new TypeError("apiUrl is required");
     if (typeof token !== "string" || !token) throw new TypeError("token is required");
     if (!Number.isInteger(pollIntervalMs) || pollIntervalMs < 1) {
       throw new TypeError("pollIntervalMs must be a positive integer");
     }
-    if (typeof fetchImpl !== "function") throw new TypeError("A fetch implementation is required");
+    if (typeof globalThis.fetch !== "function") throw new TypeError("A global fetch implementation is required");
 
     this.apiUrl = apiUrl.replace(/\/+$/, "");
     this.token = token;
     this.pollIntervalMs = pollIntervalMs;
-    this.fetch = fetchImpl;
-    this.onError = onError;
+    this.fetch = globalThis.fetch;
+    this.onError = error => console.error(error);
     this.typeName = null;
     this.typeVersion = null;
     this.flowchart = null;

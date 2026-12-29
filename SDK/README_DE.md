@@ -31,7 +31,7 @@ Der Parser unterstützt derzeit die Richtungsangaben `flowchart` und `graph`, g�
 
 | Methode | Node.js | PHP 8 | Zweck |
 | --- | --- | --- | --- |
-| Konstruktor | `new WorkflowWorker(options)` | `new WorkflowWorker(apiUrl, token, pollIntervalMs = 1000, onError = null)` | Konfiguration des API-Zugriffs, des Abfrageintervalls und eines optionalen Fehler-Callbacks. Node.js-Optionen: `apiUrl`, `token`, `pollIntervalMs`, `fetchImpl` und `onError`. |
+| Konstruktor | `new WorkflowWorker(options)` | `new WorkflowWorker(apiUrl, token, pollIntervalMs = 1000, onError = null)` | Konfiguration des API-Zugriffs und des Abfrageintervalls. Node.js-Optionen: `apiUrl`, `token` und `pollIntervalMs`. |
 | `initializeFromApi(typeName, typeVersion)` | asynchron; muss abgewartet werden | direkt | Lädt und validiert die Mermaid-Definition des Typs über die API. |
 | `assignMethod(taskId, functionOrCallable)` | direkt | direkt | Weist einem Task-Knoten außer `END` eine Implementierung zu. |
 | `isComplete()` | direkt | direkt | Gibt zurück, ob für jeden Task-Knoten eine Implementierung zugewiesen wurde. |

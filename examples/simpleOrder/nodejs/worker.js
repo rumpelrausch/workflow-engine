@@ -118,8 +118,7 @@ async function main() {
   const worker = new WorkflowWorker({
     apiUrl: process.env.WORKFLOW_API_URL,
     token: process.env.BEARER_TOKEN,
-    pollIntervalMs: Number(process.env.WORKFLOW_POLL_INTERVAL_MS),
-    fetchImpl: undefined
+    pollIntervalMs: Number(process.env.WORKFLOW_POLL_INTERVAL_MS)
   });
   await worker.initializeFromApi(process.env.WORKFLOW_TYPE_NAME, Number(process.env.WORKFLOW_TYPE_VERSION));
   await assignMethods(worker)
@@ -135,3 +134,5 @@ if (require.main === module) {
     process.exitCode = 1;
   });
 }
+
+module.exports = { assignMethods };

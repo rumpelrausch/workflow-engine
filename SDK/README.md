@@ -31,7 +31,7 @@ The current parser supports `flowchart`/`graph` directions, common node shapes, 
 
 | Method | Node.js | PHP 8 | Purpose |
 | --- | --- | --- | --- |
-| Construct | `new WorkflowWorker(options)` | `new WorkflowWorker(apiUrl, token, pollIntervalMs = 1000, onError = null)` | Configure API access, poll interval, and optional error callback. Node.js options are `apiUrl`, `token`, `pollIntervalMs`, `fetchImpl`, and `onError`. |
+| Construct | `new WorkflowWorker(options)` | `new WorkflowWorker(apiUrl, token, pollIntervalMs = 1000, onError = null)` | Configure API access and poll interval. Node.js options are `apiUrl`, `token`, and `pollIntervalMs`. |
 | `initializeFromApi(typeName, typeVersion)` | async; must be awaited | direct | Load and validate the type's Mermaid definition from the API. |
 | `assignMethod(taskId, functionOrCallable)` | direct | direct | Assign an implementation to a non-`END` task node. |
 | `isComplete()` | direct | direct | Return whether every task node has an assigned implementation. |
