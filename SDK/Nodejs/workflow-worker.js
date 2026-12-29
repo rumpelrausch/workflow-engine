@@ -12,6 +12,7 @@ class WorkflowApiError extends Error {
 
 class WorkflowWorker {
   static #DEFAULT_POLL_INTERVAL_MS = 1000;
+  static #DEFAULT_MAX_RUNNING_TASK_SECONDS = 600;
 
   constructor({
     apiUrl,
@@ -62,7 +63,7 @@ class WorkflowWorker {
     if (!Number.isInteger(typeVersion)) throw new TypeError("typeVersion must be an integer");
   }
 
-  assignMethod(taskId, method) {
+  assignMethod(taskId, method, maxRunningSeconds = WorkflowWorker.#DEFAULT_MAX_RUNNING_TASK_SECONDS) {
     if (!this.flowchart) {
       throw new Error("Initialize a workflow before assigning methods; await initializeFromApi() when loading from the API");
     }
@@ -70,7 +71,10 @@ class WorkflowWorker {
       throw new Error(`Unknown workflow task "${taskId}"`);
     }
     if (typeof method !== "function") throw new TypeError("Task method must be a function");
-    this.methods.set(taskId, method);
+    if (!Number.isInteger(maxRunningSeconds) || maxRunningSeconds < 0) {
+      throw new TypeError("maxRunningSeconds must be a non-negative integer");
+    }
+    this.methods.set(taskId, { method, maxRunningSeconds });
     return this;
   }
 
@@ -137,6 +141,19 @@ class WorkflowWorker {
 
     for (const workflow of workflows) {
       const taskStates = workflow.workflowState || {};
+      for (const task of this.flowchart.tasks) {
+        const taskState = taskStates[task.id];
+        if (taskState?.state !== "running") continue;
+        const timeoutMessage = this.#taskTimeoutMessage(task.id, taskState);
+        if (timeoutMessage) {
+          await this.#request(
+            `/workflow/tasks/${encodeURIComponent(workflow.id)}/${encodeURIComponent(task.id)}/error`,
+            { method: "PATCH", body: { payload: { errorMessage: timeoutMessage } } }
+          );
+          await this.#request(`/workflow/state/${encodeURIComponent(workflow.id)}/error`, { method: "PATCH" });
+          return true;
+        }
+      }
       if (this.flowchart.tasks.some(task => taskStates[task.id]?.state === "error")) {
         await this.#request(`/workflow/state/${encodeURIComponent(workflow.id)}/error`, { method: "PATCH" });
         return true;
@@ -219,11 +236,17 @@ class WorkflowWorker {
   }
 
   async #executeTask(workflowId, task, workflow) {
+    const assignment = this.methods.get(task.id);
+    const runningTaskState = workflow.workflowState?.[task.id];
     let result;
     try {
-      const method = this.methods.get(task.id);
+      if (!Number.isInteger(runningTaskState?.updateDate)) {
+        throw new Error(`Running task "${task.id}" has no valid updateDate`);
+      }
       this.taskMethodInvocations++;
-      const returned = await method(JSON.stringify(workflow));
+      const returned = await assignment.method(JSON.stringify(workflow));
+      const timeoutMessage = this.#taskTimeoutMessage(task.id, runningTaskState);
+      if (timeoutMessage) throw new Error(timeoutMessage);
       if (typeof returned !== "string") throw new TypeError("Task methods must return a JSON string");
       result = JSON.parse(returned);
       if (!result || !["finished", "error"].includes(result.state)) {
@@ -256,7 +279,13 @@ class WorkflowWorker {
         }
       }
     } catch (error) {
-      result = { state: "error", payload: { errorMessage: String(error?.message || error) } };
+      const timeoutMessage = Number.isInteger(runningTaskState?.updateDate)
+        ? this.#taskTimeoutMessage(task.id, runningTaskState)
+        : null;
+      result = {
+        state: "error",
+        payload: { errorMessage: timeoutMessage || String(error?.message || error) }
+      };
     }
 
     const taskResultBody = { payload: result.payload };
@@ -282,6 +311,16 @@ class WorkflowWorker {
     ) && this.#taskAvailability("END", taskStates) === "ready") {
       await this.#request(`/workflow/state/${encodeURIComponent(workflowId)}/finished`, { method: "PATCH" });
     }
+  }
+
+  #taskTimeoutMessage(taskId, taskState) {
+    if (!Number.isInteger(taskState?.updateDate)) {
+      throw new Error(`Running task "${taskId}" has no valid updateDate`);
+    }
+    const maxRunningSeconds = this.methods.get(taskId).maxRunningSeconds;
+    return Math.floor(Date.now() / 1000) - taskState.updateDate > maxRunningSeconds
+      ? `Task exceeded max. run time (${maxRunningSeconds} seconds).`
+      : null;
   }
 
   async #request(path, { method = "GET", body } = {}) {

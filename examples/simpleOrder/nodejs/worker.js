@@ -1,5 +1,7 @@
 "use strict";
 
+const MAX_PROCESSED_TASKS = 100;
+
 const path = require("node:path");
 require("dotenv").config({ path: path.join(__dirname, ".env") });
 
@@ -125,7 +127,7 @@ async function main() {
   process.once("SIGINT", () => worker.stop());
   process.once("SIGTERM", () => worker.stop());
   console.log(`Polling for ${process.env.WORKFLOW_TYPE_NAME} workflows`);
-  await worker.run(1);
+  await worker.run(MAX_PROCESSED_TASKS);
 }
 
 if (require.main === module) {

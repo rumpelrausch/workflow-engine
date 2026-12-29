@@ -115,6 +115,23 @@ check($workflow->workflowState->noTask->state === 'skipped', 'Unselected task is
 check($workflow->filterValue1 === 'case-101', 'Workflow filter value is persisted');
 check($executedTasks === ['choose', 'yesTask', 'finish'], 'Only selected branch callbacks are executed');
 
+requestTestApi("$apiUrl/__stale", 'POST');
+$timeoutWorker = (new WorkflowWorker($apiUrl, 'php-sdk-test-token'))
+    ->initializeFromApi('sample', 1);
+$timeoutWorker->assignMethod('choose', static fn(): string => '{}', 1);
+$timeoutWorker->assignMethod('yesTask', static fn(): string => '{}');
+$timeoutWorker->assignMethod('noTask', static fn(): string => '{}');
+$timeoutWorker->assignMethod('finish', static fn(): string => '{}');
+$runCycle = new ReflectionMethod(WorkflowWorker::class, 'runCycle');
+check($runCycle->invoke($timeoutWorker), 'Stale running task is processed');
+$workflow = requestTestApi("$apiUrl/__state");
+check($workflow->state === 'error', 'Stale task marks the workflow as errored');
+check($workflow->workflowState->choose->state === 'error', 'Stale task is marked as errored');
+check(
+    $workflow->workflowState->choose->payload->errorMessage === 'Task exceeded max. run time (1 seconds).',
+    'Stale task uses its assigned maximum run time'
+);
+
 requestTestApi("$apiUrl/__reset", 'POST');
 $executedTasks = [];
 $worker->run(2);

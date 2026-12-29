@@ -243,11 +243,16 @@ test("worker creates, runs, and finishes an eligible task", async t => {
       return new Response(JSON.stringify([workflow]), { status: 200 });
     }
     if (path === "/workflow/tasks/7/first" && options.method === "POST") {
-      workflow.workflowState.first = { state: "assigned", updateDate: 1, payload: {} };
+      workflow.workflowState.first = {
+        state: "assigned",
+        updateDate: Math.floor(Date.now() / 1000),
+        payload: {}
+      };
       return new Response(JSON.stringify(workflow), { status: 200 });
     }
     if (path === "/workflow/tasks/7/first/running" && options.method === "PATCH") {
       workflow.workflowState.first.state = "running";
+      workflow.workflowState.first.updateDate = Math.floor(Date.now() / 1000);
       return new Response(JSON.stringify(workflow), { status: 200 });
     }
     if (path === "/workflow/state/7/running") {
@@ -299,6 +304,118 @@ test("worker creates, runs, and finishes an eligible task", async t => {
   assert.ok(calls.every(call => call.authorization === "Bearer test-token"));
 });
 
+test("worker marks a running task that exceeds its default limit as an error", async t => {
+  const originalNow = Date.now;
+  Date.now = () => 161_000;
+  const workflow = {
+    id: 7,
+    typeName: "sample",
+    typeVersion: 1,
+    state: "running",
+    workflowState: {
+      first: { state: "running", updateDate: 100, payload: {} }
+    }
+  };
+  const calls = [];
+  let worker;
+  const fetchImpl = withWorkflowDefinition(async (url, options) => {
+    const path = new URL(url).pathname;
+    calls.push({ path, options });
+    if (path.startsWith("/workflowList/")) {
+      return new Response(JSON.stringify([workflow]), { status: 200 });
+    }
+    if (path === "/workflow/tasks/7/first/error") {
+      workflow.workflowState.first.state = "error";
+      workflow.workflowState.first.payload = JSON.parse(options.body).payload;
+      return new Response(JSON.stringify(workflow), { status: 200 });
+    }
+    if (path === "/workflow/state/7/error") {
+      workflow.state = "error";
+      worker.stop();
+      return new Response(null, { status: 204 });
+    }
+    throw new Error(`Unexpected request ${options.method} ${path}`);
+  }, "flowchart TD\n  first --> END");
+  mockFetch(t, fetchImpl);
+  worker = new WorkflowWorker({ apiUrl: "http://workflow.test", token: "test-token" });
+  try {
+    await worker.initializeFromApi("sample", 1);
+    worker.assignMethod("first", () => {
+      throw new Error("expired task should not execute");
+    });
+
+    await worker.run();
+  } finally {
+    Date.now = originalNow;
+  }
+
+  assert.equal(workflow.state, "error");
+  assert.deepEqual(workflow.workflowState.first.payload, {
+    errorMessage: "Task exceeded max. run time (60 seconds)."
+  });
+  assert.equal(calls.some(call => call.path === "/workflow/tasks/7/first/running"), false);
+});
+
+test("worker checks the override after a task method returns", async t => {
+  const originalNow = Date.now;
+  let nowMs = 100_000;
+  Date.now = () => nowMs;
+  const workflow = {
+    id: 7,
+    typeName: "sample",
+    typeVersion: 1,
+    state: "idle",
+    workflowState: {}
+  };
+  const fetchImpl = withWorkflowDefinition(async (url, options) => {
+    const path = new URL(url).pathname;
+    if (path.startsWith("/workflowList/")) {
+      return new Response(JSON.stringify([workflow]), { status: 200 });
+    }
+    if (path === "/workflow/state/7/running") {
+      workflow.state = "running";
+      return new Response(null, { status: 204 });
+    }
+    if (path === "/workflow/tasks/7/first") {
+      workflow.workflowState.first = { state: "assigned", updateDate: 100, payload: {} };
+      return new Response(JSON.stringify(workflow), { status: 200 });
+    }
+    if (path === "/workflow/tasks/7/first/running") {
+      workflow.workflowState.first.state = "running";
+      workflow.workflowState.first.updateDate = 100;
+      return new Response(JSON.stringify(workflow), { status: 200 });
+    }
+    if (path === "/workflow/tasks/7/first/error") {
+      workflow.workflowState.first.state = "error";
+      workflow.workflowState.first.payload = JSON.parse(options.body).payload;
+      return new Response(JSON.stringify(workflow), { status: 200 });
+    }
+    if (path === "/workflow/state/7/error") {
+      workflow.state = "error";
+      return new Response(null, { status: 204 });
+    }
+    throw new Error(`Unexpected request ${options.method} ${path}`);
+  }, "flowchart TD\n  first --> END");
+  mockFetch(t, fetchImpl);
+  const worker = new WorkflowWorker({ apiUrl: "http://workflow.test", token: "test-token" });
+  try {
+    await worker.initializeFromApi("sample", 1);
+    worker.assignMethod("first", () => {
+      nowMs = 102_000;
+      return JSON.stringify({ state: "finished" });
+    }, 1);
+
+    await worker.run(1);
+  } finally {
+    Date.now = originalNow;
+  }
+
+  assert.equal(workflow.state, "error");
+  assert.deepEqual(workflow.workflowState.first.payload, {
+    errorMessage: "Task exceeded max. run time (1 seconds)."
+  });
+});
+
 test("run maxLoops stops after the requested number of task method invocations", async t => {
   const definition = "flowchart TD\n  first --> second\n  second --> third\n  third --> END";
   const workflow = {
@@ -324,12 +441,15 @@ test("run maxLoops stops after the requested number of task method invocations",
     if (options.method === "POST") {
       workflow.workflowState[taskId] = {
         state: "assigned",
-        updateDate: 1,
+        updateDate: Math.floor(Date.now() / 1000),
         payload: JSON.parse(options.body).payload
       };
       return new Response(JSON.stringify(workflow), { status: 200 });
     }
     workflow.workflowState[taskId].state = match[2];
+    if (match[2] === "running") {
+      workflow.workflowState[taskId].updateDate = Math.floor(Date.now() / 1000);
+    }
     if (match[2] === "finished") {
       workflow.workflowState[taskId].payload = JSON.parse(options.body).payload;
       return new Response(JSON.stringify(workflow), { status: 200 });
@@ -378,6 +498,7 @@ test("worker re-runs graph-ready tasks marked for retry without creating duplica
       }
       if (path === "/workflow/tasks/7/first/running" && options.method === "PATCH") {
         workflow.workflowState.first.state = "running";
+        workflow.workflowState.first.updateDate = Math.floor(Date.now() / 1000);
         return new Response(JSON.stringify(workflow), { status: 200 });
       }
       if (path === "/workflow/tasks/7/first/finished" && options.method === "PATCH") {
@@ -445,11 +566,16 @@ test("decision conditionResult selects its branch and skips unselected tasks", a
     if (!taskMatch) throw new Error(`Unexpected request ${options.method} ${path}`);
     const [, taskId, state] = taskMatch;
     if (options.method === "POST") {
-      workflow.workflowState[taskId] = { state: "assigned", payload: {} };
+      workflow.workflowState[taskId] = {
+        state: "assigned",
+        updateDate: Math.floor(Date.now() / 1000),
+        payload: {}
+      };
       return new Response(JSON.stringify(workflow), { status: 200 });
     }
     if (state === "running") {
       workflow.workflowState[taskId].state = "running";
+      workflow.workflowState[taskId].updateDate = Math.floor(Date.now() / 1000);
       return new Response(JSON.stringify(workflow), { status: 200 });
     }
     if (state === "finished") {
@@ -528,6 +654,7 @@ test("decision task results require a string conditionResult", async t => {
     }
     if (match[1] === "running") {
       workflow.workflowState.choose.state = "running";
+      workflow.workflowState.choose.updateDate = Math.floor(Date.now() / 1000);
       return new Response(JSON.stringify(workflow), { status: 200 });
     }
     workflow.workflowState.choose.state = "error";
@@ -594,6 +721,7 @@ test("task method exceptions are persisted as task and workflow errors", async t
       }
       if (path === "/workflow/tasks/7/first/running") {
         workflow.workflowState.first.state = "running";
+        workflow.workflowState.first.updateDate = Math.floor(Date.now() / 1000);
         return new Response(JSON.stringify(workflow), { status: 200 });
       }
       if (path === "/workflow/tasks/7/first/error") {

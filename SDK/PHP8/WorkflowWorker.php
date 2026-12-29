@@ -4,6 +4,7 @@ declare(strict_types=1);
 final class WorkflowWorker
 {
     private const DEFAULT_POLL_INTERVAL_MS = 1000;
+    private const DEFAULT_MAX_RUNNING_SECONDS = 60;
 
     private string $apiUrl;
     private string $token;
@@ -59,7 +60,11 @@ final class WorkflowWorker
         return $this;
     }
 
-    public function assignMethod(string $taskId, callable $method): self
+    public function assignMethod(
+        string $taskId,
+        callable $method,
+        int $maxRunningSeconds = self::DEFAULT_MAX_RUNNING_SECONDS
+    ): self
     {
         if ($this->flowchart === null) {
             throw new LogicException('Initialize a workflow before assigning methods');
@@ -67,7 +72,10 @@ final class WorkflowWorker
         if ($taskId === 'END' || !in_array($taskId, array_column($this->flowchart['tasks'], 'id'), true)) {
             throw new InvalidArgumentException("Unknown workflow task \"$taskId\"");
         }
-        $this->methods[$taskId] = $method;
+        if ($maxRunningSeconds < 0) {
+            throw new InvalidArgumentException('maxRunningSeconds must be a non-negative integer');
+        }
+        $this->methods[$taskId] = ['method' => $method, 'maxRunningSeconds' => $maxRunningSeconds];
         return $this;
     }
 
@@ -415,6 +423,22 @@ final class WorkflowWorker
             $workflowId = (string)$workflow->id;
             $taskStates = $workflow->workflowState ?? (object)[];
             foreach ($this->flowchart['tasks'] as $task) {
+                $taskState = $taskStates->{$task['id']} ?? null;
+                if (($taskState->state ?? null) !== 'running') {
+                    continue;
+                }
+                $timeoutMessage = $this->taskTimeoutMessage($task['id'], $taskState);
+                if ($timeoutMessage !== null) {
+                    $this->request(
+                        '/workflow/tasks/' . rawurlencode($workflowId) . '/' . rawurlencode($task['id']) . '/error',
+                        'PATCH',
+                        ['payload' => ['errorMessage' => $timeoutMessage]]
+                    );
+                    $this->request('/workflow/state/' . rawurlencode($workflowId) . '/error', 'PATCH');
+                    return true;
+                }
+            }
+            foreach ($this->flowchart['tasks'] as $task) {
                 if (($taskStates->{$task['id']}->state ?? null) === 'error') {
                     $this->request('/workflow/state/' . rawurlencode($workflowId) . '/error', 'PATCH');
                     return true;
@@ -536,9 +560,17 @@ final class WorkflowWorker
 
     private function executeTask(string $workflowId, array $task, object $workflow): void
     {
+        $runningTaskState = $workflow->workflowState->{$task['id']} ?? null;
         try {
+            if (!is_int($runningTaskState->updateDate ?? null)) {
+                throw new RuntimeException("Running task \"{$task['id']}\" has no valid updateDate");
+            }
             $this->taskMethodInvocations++;
-            $returned = ($this->methods[$task['id']])(json_encode($workflow, JSON_THROW_ON_ERROR));
+            $returned = ($this->methods[$task['id']]['method'])(json_encode($workflow, JSON_THROW_ON_ERROR));
+            $timeoutMessage = $this->taskTimeoutMessage($task['id'], $runningTaskState);
+            if ($timeoutMessage !== null) {
+                throw new RuntimeException($timeoutMessage);
+            }
             if (!is_string($returned)) {
                 throw new UnexpectedValueException('Task methods must return a JSON string');
             }
@@ -577,9 +609,12 @@ final class WorkflowWorker
                 }
             }
         } catch (Throwable $error) {
+            $timeoutMessage = is_int($runningTaskState->updateDate ?? null)
+                ? $this->taskTimeoutMessage($task['id'], $runningTaskState)
+                : null;
             $result = (object)[
                 'state' => 'error',
-                'payload' => (object)['errorMessage' => $error->getMessage()]
+                'payload' => (object)['errorMessage' => $timeoutMessage ?? $error->getMessage()]
             ];
         }
 
@@ -606,6 +641,17 @@ final class WorkflowWorker
         if ($this->isWorkflowComplete($taskStates)) {
             $this->request('/workflow/state/' . rawurlencode($workflowId) . '/finished', 'PATCH');
         }
+    }
+
+    private function taskTimeoutMessage(string $taskId, object $taskState): ?string
+    {
+        if (!is_int($taskState->updateDate ?? null)) {
+            throw new RuntimeException("Running task \"$taskId\" has no valid updateDate");
+        }
+        $maxRunningSeconds = $this->methods[$taskId]['maxRunningSeconds'];
+        return time() - $taskState->updateDate > $maxRunningSeconds
+            ? "Task exceeded max. run time ($maxRunningSeconds seconds)."
+            : null;
     }
 
     private function request(string $path, string $method = 'GET', $body = null)

@@ -33,7 +33,7 @@ The current parser supports `flowchart`/`graph` directions, common node shapes, 
 | --- | --- | --- | --- |
 | Construct | `new WorkflowWorker(options)` | `new WorkflowWorker(apiUrl, token, pollIntervalMs = 1000, onError = null)` | Configure API access and poll interval. Node.js options are `apiUrl`, `token`, and `pollIntervalMs`. |
 | `initializeFromApi(typeName, typeVersion)` | async; must be awaited | direct | Load and validate the type's Mermaid definition from the API. |
-| `assignMethod(taskId, functionOrCallable)` | direct | direct | Assign an implementation to a non-`END` task node. |
+| `assignMethod(taskId, functionOrCallable, maxRunningSeconds = 60)` | direct | direct | Assign an implementation and its maximum running time to a non-`END` task node. |
 | `isComplete()` | direct | direct | Return whether every task node has an assigned implementation. |
 | `run(maxLoops)` | async; accepts optional non-negative integer | blocking; accepts `?int $maxLoops = null` | Start polling and executing workflows. `maxLoops` limits task method invocations for that call; omit it for unlimited polling. |
 | `stop()` | direct | direct | Request the polling loop to stop after its current operation. |
@@ -51,6 +51,8 @@ PHP 8:   callable(string $workflowStateJson): string
 ```
 
 Parse the input string to read workflow-level values (`id`, `typeName`, `typeVersion`, `state`, `payload`, and filter values) and prior task results in `workflowState`. Each task entry contains `state`, `updateDate`, and `payload`; decision tasks may also have `conditionResult`.
+
+`maxRunningSeconds` defaults to 60 and can be overridden per task. The SDK compares the current time with the task's persisted `updateDate` while polling and after the callback returns; if the limit is exceeded, it stores an `error` state with `{"errorMessage":"Task exceeded max. run time (<limit> seconds)."}`. No timer is used, so an in-progress callback is not interrupted.
 
 The callback must return a JSON string representing an object with this shape:
 

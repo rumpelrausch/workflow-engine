@@ -49,6 +49,17 @@ if ($path === '/__reset' && $method === 'POST') {
     writeWorkflow($workflow);
     respond(200, $workflow);
 }
+if ($path === '/__stale' && $method === 'POST') {
+    $workflow = newWorkflow();
+    $workflow->state = 'running';
+    $workflow->workflowState->choose = (object)[
+        'state' => 'running',
+        'updateDate' => time() - 2,
+        'payload' => (object)[]
+    ];
+    writeWorkflow($workflow);
+    respond(200, $workflow);
+}
 if ($path === '/__state' && $method === 'GET') {
     respond(200, readWorkflow());
 }
