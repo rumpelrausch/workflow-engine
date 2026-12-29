@@ -41,7 +41,6 @@ class WorkflowWorker {
     this.methods = new Map();
     this.stopped = false;
     this.running = false;
-    this.oneShot = false;
     this.processedTasks = 0;
     this.taskMethodInvocations = 0;
   }
@@ -87,12 +86,6 @@ class WorkflowWorker {
     this.stopped = true;
   }
 
-  setOneShot(enabled) {
-    if (typeof enabled !== "boolean") throw new TypeError("one-shot mode must be a boolean");
-    this.oneShot = enabled;
-    return this;
-  }
-
   async run({ signal, maxLoops } = {}) {
     if (maxLoops !== undefined && (!Number.isInteger(maxLoops) || maxLoops < 0)) {
       throw new TypeError("maxLoops must be a non-negative integer");
@@ -116,13 +109,11 @@ class WorkflowWorker {
         (maxLoops === undefined || this.taskMethodInvocations - invocationsAtStart < maxLoops)
       ) {
         let didWork = false;
-        const processedBeforeCycle = this.processedTasks;
         try {
           didWork = await this.#runCycle();
         } catch (error) {
           this.onError(error);
         }
-        if (this.oneShot && this.processedTasks > processedBeforeCycle) break;
         if (!didWork && !this.stopped && !signal?.aborted) {
           await this.#sleep(signal);
         }

@@ -84,8 +84,8 @@ function renderHomePage(docsDirectory) {
   <main class="container">
     <h1>Workflow engine</h1>
     <ul>
-      <li><a href="/docs/api">API-docs</a></li>
 ${documentLinks}
+      <li><a href="/docs/api">API-docs</a></li>
     </ul>
   </main>
 </body>

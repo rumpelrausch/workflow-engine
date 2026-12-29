@@ -101,9 +101,8 @@ $worker->assignMethod('finish', static function (string $workflowStateJson) use 
 check($worker->isComplete(), 'Worker is complete after all tasks are assigned');
 
 requestTestApi("$apiUrl/__reset", 'POST');
-$worker->setOneShot(true);
 for ($attempt = 0; $attempt < 5; $attempt++) {
-    $worker->run();
+    $worker->run(1);
     $workflow = requestTestApi("$apiUrl/__state");
     if ($workflow->state === 'finished') {
         break;
@@ -118,7 +117,6 @@ check($executedTasks === ['choose', 'yesTask', 'finish'], 'Only selected branch 
 
 requestTestApi("$apiUrl/__reset", 'POST');
 $executedTasks = [];
-$worker->setOneShot(false);
 $worker->run(2);
 $workflow = requestTestApi("$apiUrl/__state");
 check($executedTasks === ['choose', 'yesTask'], 'maxLoops counts task method invocations, not duty cycles');

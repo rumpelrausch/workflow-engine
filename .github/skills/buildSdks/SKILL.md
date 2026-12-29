@@ -39,10 +39,8 @@ Main tasks:
   - assignMethod(taskId, function/callable)
   - isComplete()
     Checks whether all Mermaid nodes are assigned to functions/methods.
-  - run()
-    Starts worker duty cycle.
-  - setOneShot(bool)
-    Process exits after processing of one task.
+  - run(maxLoops)
+    Starts worker duty cycle; optionally returns after maxLoops task method invocations.
 
 ### Worker duty cycle
 1. Get  alist of workflows with states "idle" or "running".

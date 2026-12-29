@@ -264,8 +264,7 @@ test("worker creates, runs, and finishes an eligible task", async () => {
   });
 
   assert.equal(worker.isComplete(), true);
-  worker.setOneShot(true);
-  await worker.run();
+  await worker.run({ maxLoops: 1 });
   assert.equal(workflow.state, "finished");
   assert.equal(workflow.workflowState.first.state, "finished");
   assert.equal(workflow.filterValue1, "buyer-7");
@@ -378,9 +377,7 @@ test("worker re-runs graph-ready tasks marked for retry without creating duplica
     assert.deepEqual(state.workflowState.first.payload, { attempt: 1 });
     return JSON.stringify({ state: "finished", payload: { attempt: 2 } });
   });
-  worker.setOneShot(true);
-
-  await worker.run();
+  await worker.run({ maxLoops: 1 });
 
   assert.equal(workflow.workflowState.first.state, "finished");
   assert.deepEqual(workflow.workflowState.first.payload, { attempt: 2 });
@@ -592,8 +589,7 @@ test("task method exceptions are persisted as task and workflow errors", async (
     throw new Error("task failed");
   });
 
-  worker.setOneShot(true);
-  await worker.run();
+  await worker.run({ maxLoops: 1 });
 
   const failedTaskRequest = requests.find(request => request.path === "/workflow/tasks/7/first/error");
   assert.ok(failedTaskRequest);

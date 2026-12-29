@@ -19,7 +19,7 @@ test("renders an API link followed by markdown links titled from their first hea
     assert.match(html, /font-family: sans-serif/);
     assert.match(html, /class="container"/);
     assert.match(html, /max-width: 50rem; margin: 0 auto/);
-    assert.ok(html.indexOf('href="/docs/api">API-docs</a>') < html.indexOf('href="/docs/Guide.md">Guide title</a>'));
+    assert.ok(html.indexOf('href="/docs/Guide.md">Guide title</a>') < html.indexOf('href="/docs/api">API-docs</a>'));
     assert.match(html, /href="\/docs\/Other\.md">Other title<\/a>/);
     assert.doesNotMatch(html, /ignored\.txt/);
     assert.deepEqual(listMarkdownDocuments(docsDirectory).map(document => document.fileName), ["Guide.md", "Other.md"]);

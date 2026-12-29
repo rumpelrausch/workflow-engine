@@ -13,8 +13,6 @@ final class WorkflowWorker
     private ?int $typeVersion = null;
     private array $methods = [];
     private bool $stopped = false;
-    private bool $oneShot = false;
-    private int $processedTasks = 0;
     private int $taskMethodInvocations = 0;
 
     public function __construct(
@@ -92,12 +90,6 @@ final class WorkflowWorker
         $this->stopped = true;
     }
 
-    public function setOneShot(bool $enabled): self
-    {
-        $this->oneShot = $enabled;
-        return $this;
-    }
-
     public function run(?int $maxLoops = null): void
     {
         if ($maxLoops !== null && $maxLoops < 0) {
@@ -122,15 +114,11 @@ final class WorkflowWorker
             !$this->stopped &&
             ($maxLoops === null || $this->taskMethodInvocations - $invocationsAtStart < $maxLoops)
         ) {
-            $processedBeforeCycle = $this->processedTasks;
             try {
                 $didWork = $this->runCycle();
             } catch (Throwable $error) {
                 ($this->onError)($error);
                 $didWork = false;
-            }
-            if ($this->oneShot && $this->processedTasks > $processedBeforeCycle) {
-                break;
             }
             if (!$didWork && !$this->stopped) {
                 usleep($this->pollIntervalMs * 1000);
@@ -610,7 +598,6 @@ final class WorkflowWorker
             'PATCH',
             $taskResultBody
         );
-        $this->processedTasks++;
         if ($result->state === 'error') {
             $this->request('/workflow/state/' . rawurlencode($workflowId) . '/error', 'PATCH');
             return;

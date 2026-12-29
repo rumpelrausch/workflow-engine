@@ -29,7 +29,6 @@ async function createWorker(config = {}) {
   });
 
   await worker.initializeFromApi(typeName, typeVersion);
-  // worker.setOneShot(true);
   worker.assignMethod("loadData", async (/** @type {any} */ workflowStateJson) => {
     console.log("loadData", workflowStateJson);
     const workflow = readWorkflow(workflowStateJson);
