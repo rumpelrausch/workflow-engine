@@ -35,7 +35,7 @@ Der Parser unterstützt derzeit die Richtungsangaben `flowchart` und `graph`, g�
 | `initializeFromApi(typeName, typeVersion)` | asynchron; muss abgewartet werden | direkt | Lädt und validiert die Mermaid-Definition des Typs über die API. |
 | `assignMethod(taskId, functionOrCallable)` | direkt | direkt | Weist einem Task-Knoten außer `END` eine Implementierung zu. |
 | `isComplete()` | direkt | direkt | Gibt zurück, ob für jeden Task-Knoten eine Implementierung zugewiesen wurde. |
-| `run(maxLoops)` | asynchron; akzeptiert `{ signal, maxLoops }` | blockierend; akzeptiert `?int $maxLoops = null` | Startet Abfrage und Ausführung der Workflows. `maxLoops` begrenzt die Task-Methodenaufrufe dieses Aufrufs; ohne Angabe läuft die Abfrage unbegrenzt. |
+| `run(maxLoops)` | asynchron; akzeptiert optionale nicht-negative Ganzzahl | blockierend; akzeptiert `?int $maxLoops = null` | Startet Abfrage und Ausführung der Workflows. `maxLoops` begrenzt die Task-Methodenaufrufe dieses Aufrufs; ohne Angabe läuft die Abfrage unbegrenzt. |
 | `stop()` | direkt | direkt | Fordert an, die Abfrageschleife nach dem aktuellen Vorgang zu beenden. |
 
 Initialisierung und Zuweisung geben die Worker-Instanz zurück und können verkettet werden. Node.js exportiert `WorkflowApiError` mit einer `status`-Eigenschaft; PHP stellt `WorkflowApiException` mit `statusCode` bereit.
@@ -96,7 +96,7 @@ if (!worker.isComplete()) throw new Error("Worker has missing task assignments")
 await worker.run(10);
 ```
 
-Worker laden und validieren ihre Mermaid-Definition über die Workflow-Definitions-API. Eingabe, Rückgabefelder und Entscheidungsverhalten sind unter [Signatur des Task-Callbacks](#signatur-des-task-callbacks) beschrieben. Node.js `run({ signal, maxLoops: 10 })` und PHP `$worker->run(10)` kehren nach zehn Task-Methodenaufrufen regulär zurück; null beendet den Aufruf ohne Methodenaufruf. Ohne `maxLoops` wird bis zum Stoppen weiter abgefragt. Node.js kann außerdem mit einem `AbortSignal` oder durch Aufruf von `stop()` beendet werden.
+Worker laden und validieren ihre Mermaid-Definition über die Workflow-Definitions-API. Eingabe, Rückgabefelder und Entscheidungsverhalten sind unter [Signatur des Task-Callbacks](#signatur-des-task-callbacks) beschrieben. Node.js `run(10)` und PHP `$worker->run(10)` kehren nach zehn Task-Methodenaufrufen regulär zurück; null beendet den Aufruf ohne Methodenaufruf. Ohne `maxLoops` wird bis zum Aufruf von `stop()` weiter abgefragt.
 
 ## PHP 8
 

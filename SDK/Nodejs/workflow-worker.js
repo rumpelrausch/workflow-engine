@@ -38,6 +38,7 @@ class WorkflowWorker {
     this.methods = new Map();
     this.stopped = false;
     this.running = false;
+    this.abortController = null;
     this.processedTasks = 0;
     this.taskMethodInvocations = 0;
   }
@@ -81,9 +82,10 @@ class WorkflowWorker {
 
   stop() {
     this.stopped = true;
+    this.abortController?.abort();
   }
 
-  async run({ signal, maxLoops } = {}) {
+  async run(maxLoops) {
     if (maxLoops !== undefined && (!Number.isInteger(maxLoops) || maxLoops < 0)) {
       throw new TypeError("maxLoops must be a non-negative integer");
     }
@@ -98,11 +100,12 @@ class WorkflowWorker {
 
     this.stopped = false;
     this.running = true;
+    this.abortController = new AbortController();
     const invocationsAtStart = this.taskMethodInvocations;
     try {
       while (
         !this.stopped &&
-        !signal?.aborted &&
+        !this.abortController.signal.aborted &&
         (maxLoops === undefined || this.taskMethodInvocations - invocationsAtStart < maxLoops)
       ) {
         let didWork = false;
@@ -111,12 +114,13 @@ class WorkflowWorker {
         } catch (error) {
           this.onError(error);
         }
-        if (!didWork && !this.stopped && !signal?.aborted) {
-          await this.#sleep(signal);
+        if (!didWork && !this.stopped && !this.abortController.signal.aborted) {
+          await this.#sleep(this.abortController.signal);
         }
       }
     } finally {
       this.running = false;
+      this.abortController = null;
     }
   }
 

@@ -124,11 +124,10 @@ async function createWorker(config = {}) {
 
 async function main() {
   const worker = await createWorker();
-  const controller = new AbortController();
-  process.once("SIGINT", () => controller.abort());
-  process.once("SIGTERM", () => controller.abort());
+  process.once("SIGINT", () => worker.stop());
+  process.once("SIGTERM", () => worker.stop());
   console.log(`Polling for ${process.env.WORKFLOW_TYPE_NAME} workflows`);
-  await worker.run({ signal: controller.signal });
+  await worker.run();
 }
 
 if (require.main === module) {

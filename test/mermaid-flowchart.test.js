@@ -264,7 +264,7 @@ test("worker creates, runs, and finishes an eligible task", async () => {
   });
 
   assert.equal(worker.isComplete(), true);
-  await worker.run({ maxLoops: 1 });
+  await worker.run(1);
   assert.equal(workflow.state, "finished");
   assert.equal(workflow.workflowState.first.state, "finished");
   assert.equal(workflow.filterValue1, "buyer-7");
@@ -324,14 +324,14 @@ test("run maxLoops stops after the requested number of task method invocations",
     });
   }
 
-  await worker.run({ maxLoops: 2 });
+  await worker.run(2);
 
   assert.deepEqual(invocations, ["first", "second"]);
   assert.equal(worker.taskMethodInvocations, 2);
   assert.equal(workflow.workflowState.third, undefined);
-  await worker.run({ maxLoops: 0 });
+  await worker.run(0);
   assert.deepEqual(invocations, ["first", "second"]);
-  await assert.rejects(worker.run({ maxLoops: -1 }), TypeError);
+  await assert.rejects(worker.run(-1), TypeError);
 });
 
 test("worker re-runs graph-ready tasks marked for retry without creating duplicates", async () => {
@@ -377,7 +377,7 @@ test("worker re-runs graph-ready tasks marked for retry without creating duplica
     assert.deepEqual(state.workflowState.first.payload, { attempt: 1 });
     return JSON.stringify({ state: "finished", payload: { attempt: 2 } });
   });
-  await worker.run({ maxLoops: 1 });
+  await worker.run(1);
 
   assert.equal(workflow.workflowState.first.state, "finished");
   assert.deepEqual(workflow.workflowState.first.payload, { attempt: 2 });
@@ -589,7 +589,7 @@ test("task method exceptions are persisted as task and workflow errors", async (
     throw new Error("task failed");
   });
 
-  await worker.run({ maxLoops: 1 });
+  await worker.run(1);
 
   const failedTaskRequest = requests.find(request => request.path === "/workflow/tasks/7/first/error");
   assert.ok(failedTaskRequest);

@@ -35,7 +35,7 @@ The current parser supports `flowchart`/`graph` directions, common node shapes, 
 | `initializeFromApi(typeName, typeVersion)` | async; must be awaited | direct | Load and validate the type's Mermaid definition from the API. |
 | `assignMethod(taskId, functionOrCallable)` | direct | direct | Assign an implementation to a non-`END` task node. |
 | `isComplete()` | direct | direct | Return whether every task node has an assigned implementation. |
-| `run(maxLoops)` | async; accepts `{ signal, maxLoops }` | blocking; accepts `?int $maxLoops = null` | Start polling and executing workflows. `maxLoops` limits task method invocations for that call; omit it for unlimited polling. |
+| `run(maxLoops)` | async; accepts optional non-negative integer | blocking; accepts `?int $maxLoops = null` | Start polling and executing workflows. `maxLoops` limits task method invocations for that call; omit it for unlimited polling. |
 | `stop()` | direct | direct | Request the polling loop to stop after its current operation. |
 
 Initialization and assignment return the worker instance for chaining. Node.js exports `WorkflowApiError` with a `status` property; PHP exposes `WorkflowApiException` with `statusCode`.
@@ -96,7 +96,7 @@ if (!worker.isComplete()) throw new Error("Worker has missing task assignments")
 await worker.run(10);
 ```
 
-Workers load and validate their Mermaid definition from the workflow-definition API. See [Task callback signature](#task-callback-signature) for callback input, return fields, and decision behavior. Node.js `run({ signal, maxLoops: 10 })` and PHP `$worker->run(10)` return normally after ten task method invocations; zero returns without invoking a method. Omitting `maxLoops` keeps polling until stopped. Node.js can also be stopped with an `AbortSignal` or by calling `stop()`.
+Workers load and validate their Mermaid definition from the workflow-definition API. See [Task callback signature](#task-callback-signature) for callback input, return fields, and decision behavior. Node.js `run(10)` and PHP `$worker->run(10)` return normally after ten task method invocations; zero returns without invoking a method. Omitting `maxLoops` keeps polling until stopped. Call `stop()` to end polling.
 
 ## PHP 8
 
