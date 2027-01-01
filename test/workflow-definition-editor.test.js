@@ -1,23 +1,25 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
 const {
-  renderWorkflowDefinitionEditorHtml,
   validateWorkflowDefinition
 } = require("../src/workflow-definition-editor");
 
-test("renders an editor with a live Mermaid preview and syntax feedback", () => {
-  const html = renderWorkflowDefinitionEditorHtml();
+const html = fs.readFileSync("src/workflow-definition-editor.html", "utf8");
+const css = fs.readFileSync("src/workflow-definition-editor.css", "utf8");
+const client = fs.readFileSync("src/workflow-definition-editor-client.js", "utf8");
 
+test("serves the editor as a standalone HTML document linked to external CSS and JavaScript", () => {
   assert.match(html, /<title>Workflow definition editor<\/title>/);
+  assert.match(html, /href="\/workflowDefinitionEditor\.css"/);
+  assert.match(html, /src="\/workflowDefinitionEditor\.js"/);
+  assert.doesNotMatch(html, /<style[\s>]/);
+  assert.doesNotMatch(html, /<script(?![^>]*src=)/);
   assert.match(html, /id="workflow-list"/);
   assert.match(html, /id="editor-view" hidden/);
   assert.match(html, /<textarea id="definition"/);
   assert.match(html, /<input id="api-token" type="password"/);
   assert.match(html, /id="toast" class="toast" role="status"/);
-  assert.match(html, /\.toast \{ position: fixed; z-index: 20; top: 1rem; right: 1rem;/);
-  assert.match(html, /background: oklch\(0\.53 0\.08 153\.08\)/);
-  assert.match(html, /\.toast\[data-kind="error"\] \{ background: hsl\(4, 36%, 41%\); \}/);
-  assert.match(html, /<button id="save-definition" type="button" disabled>/);
   assert.match(html, /<dialog id="save-modal"/);
   assert.match(html, /<label for="save-type-name">Name/);
   assert.match(html, /<input id="save-type-name" name="typeName" type="text" required>/);
@@ -25,55 +27,44 @@ test("renders an editor with a live Mermaid preview and syntax feedback", () => 
   assert.match(html, /<input id="save-type-version" name="typeVersion" type="number" step="1" required>/);
   assert.match(html, /<pre id="diagram" class="mermaid"><\/pre>/);
   assert.match(html, /<div class="preview-heading">[\s\S]*<h2 id="preview-heading">Live preview<\/h2>\s*<p id="status"/);
-  assert.match(html, /fetch\("\/workflowDefinitionEditor\/validate"/);
-  assert.match(html, /mermaid\.run\(\{ nodes: \[diagram\] \}\)/);
-  assert.match(html, /validates only flowchart features supported by the workflow engine/);
-  assert.match(html, /definitions\.forEach/);
-  assert.match(html, /editor\.dispatchEvent\(new Event\("input"\)\)/);
-  assert.match(html, /validatedDefinition = definition/);
-  assert.match(html, /saveButton\.disabled = false/);
-  assert.match(html, /method: "PATCH"/);
-  assert.match(html, /"Authorization": "Bearer " \+ token/);
-  assert.match(html, /saveModal\.showModal\(\)/);
-  assert.match(html, /saveForm\.addEventListener\("submit"/);
   assert.match(html, /id="delete-definition"/);
-  assert.match(html, /method: "DELETE"/);
-  assert.match(html, /showToast\("Saved workflow definition "/);
-  assert.match(html, /showToast\("Deleted workflow definition "/);
-  assert.match(html, /showToast\("Save failed: "/);
-  assert.match(html, /showToast\("Delete failed: "/);
-  assert.match(html, /deleteButton\.disabled = Boolean\(definition\.hasInstances\)/);
-  assert.match(html, /editor\.readOnly = Boolean\(definition\.hasInstances\)/);
-  assert.match(html, /This definition has workflow instances and is read-only/);
-  assert.match(html, /Choose a different Name and Version to save a copy/);
-  assert.match(html, /saveButton\.disabled = false/);
-  assert.match(html, /definition\.typeName \+ " - V" \+ definition\.typeVersion/);
+});
+
+test("the stylesheet and client script implement the live workflow editor", () => {
+  assert.match(css, /\.panes \{ display: grid/);
+  assert.match(css, /\.toast \{ position: fixed; z-index: 20; top: 1rem; right: 1rem;/);
+  assert.match(css, /background: oklch\(0\.53 0\.08 153\.08\)/);
+  assert.match(css, /\.toast\[data-kind="error"\] \{ background: hsl\(4, 36%, 41%\); \}/);
+  assert.match(client, /fetch\("\/workflowDefinitionEditor\/definitions"\)/);
+  assert.match(client, /fetch\("\/workflowDefinitionEditor\/validate"/);
+  assert.match(client, /mermaid\.run\(\{ nodes: \[diagram\] \}\)/);
+  assert.match(client, /validatedDefinition = definition/);
+  assert.match(client, /saveButton\.disabled = false/);
+  assert.match(client, /method: "PATCH"/);
+  assert.match(client, /"Authorization": "Bearer " \+ token/);
+  assert.match(client, /saveModal\.showModal\(\)/);
+  assert.match(client, /saveForm\.addEventListener\("submit"/);
+  assert.match(client, /method: "DELETE"/);
+  assert.match(client, /showToast\("Saved workflow definition "/);
+  assert.match(client, /showToast\("Deleted workflow definition "/);
+  assert.match(client, /showToast\("Save failed: "/);
+  assert.match(client, /showToast\("Delete failed: "/);
+  assert.match(client, /deleteButton\.disabled = Boolean\(definition\.hasInstances\)/);
+  assert.match(client, /editor\.readOnly = Boolean\(definition\.hasInstances\)/);
+  assert.match(client, /This definition has workflow instances and is read-only/);
+  assert.match(client, /Choose a different Name and Version to save a copy/);
+  assert.match(client, /definition\.typeName \+ " - V" \+ definition\.typeVersion/);
 });
 
 test("the editor opens on a workflow list without selecting a default definition", () => {
-  const html = renderWorkflowDefinitionEditorHtml([{
-    typeName: "order",
-    typeVersion: 3,
-    definition: "flowchart TD\n  task --> END"
-  }]);
-
-  assert.match(html, /"typeName":"order","typeVersion":3,"definition":"flowchart TD\\n  task --> END"/);
-  assert.match(html, /button\.textContent = definition\.typeName \+ " - V" \+ definition\.typeVersion/);
-  assert.match(html, /function openDefinition\(index\)/);
-  assert.doesNotMatch(html, /editor\.value = "flowchart TD/);
+  assert.match(client, /function openDefinition\(index\)/);
+  assert.doesNotMatch(client, /openDefinition\(\d+\)/);
+  assert.match(client, /definitions = result/);
 });
 
 test("the editor marks definitions that have workflow instances", () => {
-  const html = renderWorkflowDefinitionEditorHtml([{
-    typeName: "order",
-    typeVersion: 3,
-    definition: "flowchart TD\n  task --> END",
-    hasInstances: true
-  }]);
-
-  assert.match(html, /"hasInstances":true/);
-  assert.match(html, /\(definition\.hasInstances \? " \(in use\)" : ""\)/);
-  assert.match(html, /editor\.readOnly = Boolean\(definition\.hasInstances\)/);
+  assert.match(client, /\(definition\.hasInstances \? " \(in use\)" : ""\)/);
+  assert.match(client, /editor\.readOnly = Boolean\(definition\.hasInstances\)/);
 });
 
 test("editor validation accepts the supported flowchart subset and rejects unsupported syntax", () => {

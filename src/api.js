@@ -1,11 +1,11 @@
 require("dotenv").config();
 const express = require("express");
+const fs = require("node:fs");
 const path = require("node:path");
 const { pool, initialize } = require("./db");
 const { parseWorkflowFilter } = require("./workflow-filter");
 const { renderWorkflowHtml } = require("./workflow-html");
 const {
-  renderWorkflowDefinitionEditorHtml,
   validateWorkflowDefinition
 } = require("./workflow-definition-editor");
 const { renderApiDocsHtml } = require("./api-docs");
@@ -32,6 +32,13 @@ app.use((req, res, next) => {
     return next();
   }
   if (req.method === "GET" && req.path === "/workflowDefinitionEditor") {
+    return next();
+  }
+  if (req.method === "GET" && [
+    "/workflowDefinitionEditor.css",
+    "/workflowDefinitionEditor.js",
+    "/workflowDefinitionEditor/definitions"
+  ].includes(req.path)) {
     return next();
   }
   if (req.method === "POST" && req.path === "/workflowDefinitionEditor/validate") {
@@ -206,6 +213,13 @@ const openapiSpec = {
         responses: {
           "200": { description: "Workflow definition editor", content: { "text/html": { schema: { type: "string" } } } }
         }
+      }
+    },
+    "/workflowDefinitionEditor/definitions": {
+      get: {
+        summary: "List definitions for the public editor",
+        security: [],
+        responses: { "200": { description: "Workflow definitions with instance usage flags" } }
       }
     },
     "/workflowDefinitionEditor/validate": {
@@ -503,7 +517,25 @@ app.get("/docs/api", (req, res) => {
   res.type("html").send(renderApiDocsHtml(openapiSpec));
 });
 
-app.get("/workflowDefinitionEditor", async (req, res, next) => {
+app.get("/workflowDefinitionEditor", (req, res, next) => {
+  try {
+    res.type("html").send(fs.readFileSync(path.join(__dirname, "workflow-definition-editor.html"), "utf8"));
+  } catch (error) { next(error); }
+});
+
+app.get("/workflowDefinitionEditor.css", (req, res, next) => {
+  try {
+    res.type("css").send(fs.readFileSync(path.join(__dirname, "workflow-definition-editor.css"), "utf8"));
+  } catch (error) { next(error); }
+});
+
+app.get("/workflowDefinitionEditor.js", (req, res, next) => {
+  try {
+    res.type("application/javascript").send(fs.readFileSync(path.join(__dirname, "workflow-definition-editor-client.js"), "utf8"));
+  } catch (error) { next(error); }
+});
+
+app.get("/workflowDefinitionEditor/definitions", async (req, res, next) => {
   try {
     const [rows] = await pool.execute(
       `SELECT template.type_name, template.type_version, template.definition,
@@ -515,13 +547,12 @@ app.get("/workflowDefinitionEditor", async (req, res, next) => {
        FROM workflow_templates AS template
        ORDER BY template.type_name, template.type_version`
     );
-    const definitions = rows.map(row => ({
+    res.json(rows.map(row => ({
       typeName: row.type_name,
       typeVersion: Number(row.type_version),
       definition: row.definition,
       hasInstances: Boolean(row.has_instances)
-    }));
-    res.type("html").send(renderWorkflowDefinitionEditorHtml(definitions));
+    })));
   } catch (error) { next(error); }
 });
 
