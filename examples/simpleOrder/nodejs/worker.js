@@ -41,7 +41,7 @@ async function assignMethods(worker) {
     const input = workflowState.taskStates.loadData.payload.order;
     const orderId = `SO-${workflowState.id}`;
     console.log(`Created order ${orderId} for ${input.customer}`);
-    while(retryCount < 30) {
+    while(retryCount < 5) {
       console.log('Waiting for async order creation success');
       retryCount++;
       throw new MustRetryError(1);

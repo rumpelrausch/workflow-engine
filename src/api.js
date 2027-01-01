@@ -555,7 +555,9 @@ app.get("/workflow/:id", async (req, res, next) => {
 app.get("/workflow/html/:id", async (req, res, next) => {
   try {
     const [rows] = await pool.execute(
-      `SELECT template.definition, instance.state AS workflow_state, task.task_name, task.state AS task_state
+      `SELECT template.definition, instance.state AS workflow_state,
+              CAST(instance.workflow_payload AS CHAR) AS workflow_payload_json, task.task_name,
+              task.state AS task_state, CAST(task.payload AS CHAR) AS task_payload_json
        FROM workflow_instances AS instance
        INNER JOIN workflow_templates AS template
          ON template.type_name = instance.type_name
@@ -567,13 +569,19 @@ app.get("/workflow/html/:id", async (req, res, next) => {
     if (!rows.length) return res.status(404).json({ error: "workflow or workflow definition not found" });
     const workflowState = {};
     for (const row of rows) {
-      if (row.task_name !== null) workflowState[row.task_name] = { state: row.task_state };
+      if (row.task_name !== null) {
+        workflowState[row.task_name] = {
+          state: row.task_state,
+          payload: parsePayload(row.task_payload_json)
+        };
+      }
     }
     res.type("html").send(renderWorkflowHtml(
       rows[0].definition,
       workflowState,
       req.params.id,
-      rows[0].workflow_state
+      rows[0].workflow_state,
+      parseStoredJson(rows[0].workflow_payload_json)
     ));
   } catch (error) { next(error); }
 });

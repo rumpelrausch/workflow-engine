@@ -150,6 +150,49 @@ test("renders status labels for finished and errored tasks", () => {
   assert.match(html, /bounds\.y \+ 2/);
 });
 
+test("workflow task nodes toggle ordered state and payload details", () => {
+  const html = renderWorkflowHtml("flowchart TD\n failedTask --> idleTask\n idleTask --> END", {
+    failedTask: {
+      state: "error",
+      payload: { errorMessage: "Task failed", result: "not saved" }
+    },
+    idleTask: { state: "idle", payload: {} }
+  }, 42, "error");
+
+  assert.match(html, /class failedTask workflowTaskInteractive/);
+  assert.match(html, /class failedTask workflowTaskId_failedTask/);
+  assert.doesNotMatch(html, /class idleTask workflowTaskInteractive/);
+  assert.match(html, /diagram\.querySelectorAll\("g\.node"\)/);
+  assert.match(html, /node\.addEventListener\("click", toggleDetails\)/);
+  assert.match(html, /if \(openNode === node\)/);
+  assert.match(html, /stateLine\.textContent = `State: \$\{isEndNode \? workflowOverallState : taskState\.state\}`/);
+  assert.match(html, /errorLine\.textContent = `Error: \$\{String\(payload\.errorMessage\)\}`/);
+  assert.match(html, /payloadLine\.textContent = "Payload:"/);
+  assert.ok(
+    html.indexOf("stateLine.textContent") < html.indexOf("errorLine.textContent") &&
+    html.indexOf("errorLine.textContent") < html.indexOf('payloadLine.textContent = "Payload:"')
+  );
+  assert.match(html, /"errorMessage":"Task failed","result":"not saved"/);
+});
+
+test("the END node toggles workflow state and workflow payload details", () => {
+  const html = renderWorkflowHtml(
+    "flowchart TD\n first --> END",
+    {},
+    42,
+    "finished",
+    { orderId: "SO-42" }
+  );
+
+  assert.match(html, /class END workflowTaskInteractiveEnd/);
+  assert.match(html, /workflowPayload = \{"orderId":"SO-42"\}/);
+  assert.match(html, /State: \$\{isEndNode \? workflowOverallState : taskState\.state\}/);
+  assert.match(html, /payloadLine\.textContent = "Workflow payload:"/);
+  assert.ok(
+    html.indexOf("stateLine.textContent") < html.indexOf('payloadLine.textContent = "Workflow payload:"')
+  );
+});
+
 test("renders skipped tasks with a muted status indicator", () => {
   const html = renderWorkflowHtml("flowchart TD\n first --> END", {
     first: { state: "skipped" }

@@ -37,7 +37,7 @@ Authorization: Bearer <BEARER_TOKEN>
 `GET /events/workflow/{workflowId}` ist öffentlich und benötigt kein Bearer-Token.
 `GET /docs/api` ist öffentlich und stellt eine durchsuchbare, interaktive API-Dokumentation ohne Bereich zum Ausführen von Endpunkten bereit.
 Auch `GET /workflowDefinition/html/{typeName}/{typeVersion}` ist öffentlich und gibt eine HTML-Seite zurück, die die gespeicherte Mermaid-Definition darstellt.
-`GET /workflow/html/{id}` stellt die gespeicherte Mermaid-Definition der Workflow-Instanz dar. Unter dem Mermaid-Titel erscheinen die Workflow-ID und der Gesamtstatus. Abgeschlossene Tasks und der `END`-Knoten eines abgeschlossenen Workflows erhalten ein Häkchen-Symbol; fehlerhafte Tasks und der `END`-Knoten eines fehlerhaften Workflows erhalten ein Warnsymbol. Fehlt der Workflow oder die passende Definition für Typ und Version, wird 404 zurückgegeben.
+`GET /workflow/html/{id}` stellt die gespeicherte Mermaid-Definition der Workflow-Instanz dar. Unter dem Mermaid-Titel erscheinen die Workflow-ID und der Gesamtstatus. Abgeschlossene Tasks und der `END`-Knoten eines abgeschlossenen Workflows erhalten ein Häkchen-Symbol; fehlerhafte Tasks und der `END`-Knoten eines fehlerhaften Workflows erhalten ein Warnsymbol. Ein Klick auf einen Task mit einem Status ungleich `idle` schaltet rechts neben dem Knoten die Details ein oder aus: Task-Status, gegebenenfalls Fehlermeldung und anschließend die übrige Payload. Ein Klick auf `END` schaltet den Workflow-Status und `workflow_payload` ein oder aus. Fehlt der Workflow oder die passende Definition für Typ und Version, wird 404 zurückgegeben.
 
 ## Vorlagen
 
