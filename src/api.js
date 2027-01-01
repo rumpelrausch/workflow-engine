@@ -69,7 +69,12 @@ app.use("/vendor/mermaid", express.static(
 ));
 app.use("/workflowEditor", express.static(
   path.join(__dirname, "../public/workflowEditor"),
-  { fallthrough: false, maxAge: "1d" }
+  {
+    fallthrough: false,
+    setHeaders(res) {
+      res.setHeader("Cache-Control", "no-store");
+    }
+  }
 ));
 
 app.get("/", (req, res) => {
@@ -532,6 +537,7 @@ app.get("/docs/api", (req, res) => {
 
 app.get("/workflowDefinitionEditor", (req, res, next) => {
   try {
+    res.set("Cache-Control", "no-store");
     res.type("html").send(fs.readFileSync(path.join(__dirname, "../public/workflowEditor/index.html"), "utf8"));
   } catch (error) { next(error); }
 });

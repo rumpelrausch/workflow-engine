@@ -11,8 +11,8 @@ const client = fs.readFileSync("public/workflowEditor/workflow-definition-editor
 
 test("serves the editor as a standalone HTML document linked to external CSS and JavaScript", () => {
   assert.match(html, /<title>Workflow definition editor<\/title>/);
-  assert.match(html, /href="\/workflowEditor\/workflow-definition-editor\.css"/);
-  assert.match(html, /src="\/workflowEditor\/workflow-definition-editor\.js"/);
+  assert.match(html, /href="\/workflowEditor\/workflow-definition-editor\.css\?v=hash-navigation"/);
+  assert.match(html, /src="\/workflowEditor\/workflow-definition-editor\.js\?v=hash-navigation"/);
   assert.doesNotMatch(html, /<style[\s>]/);
   assert.doesNotMatch(html, /<script(?![^>]*src=)/);
   assert.match(html, /id="workflow-list"/);
@@ -63,12 +63,19 @@ test("Mermaid browser runtime is installed locally for service hosting", () => {
   assert.ok(fs.existsSync("node_modules/mermaid/dist/chunks/mermaid.esm.min"));
   assert.match(fs.readFileSync("src/api.js", "utf8"), /app\.use\("\/vendor\/mermaid", express\.static/);
   assert.match(fs.readFileSync("src/api.js", "utf8"), /app\.use\("\/workflowEditor", express\.static/);
+  assert.match(fs.readFileSync("Dockerfile", "utf8"), /COPY public \.\/public/);
 });
 
 test("the editor opens on a workflow list without selecting a default definition", () => {
-  assert.match(client, /function openDefinition\(index\)/);
-  assert.doesNotMatch(client, /openDefinition\(\d+\)/);
+  assert.match(client, /link\.href = hashForDefinition\(definition\)/);
+  assert.doesNotMatch(client, /createElement\("button"\)/);
+  assert.match(client, /link\.textContent = definition\.typeName \+ " - V" \+ definition\.typeVersion/);
+  assert.match(client, /function showRouteFromHash\(\)/);
+  assert.match(client, /window\.addEventListener\("hashchange", showRouteFromHash\)/);
+  assert.match(client, /location\.hash = ""/);
   assert.match(client, /definitions = result/);
+  assert.match(client, /const \[route, encodedName, encodedVersion, \.\.\.extra\] = hash\.split\("\/"\)/);
+  assert.match(client, /function hashForDefinition\(definition\)/);
 });
 
 test("the editor marks definitions that have workflow instances", () => {

@@ -47,17 +47,64 @@ function setStatus(message, kind) {
 
 function renderDefinitionList() {
   definitionList.replaceChildren();
-  definitions.forEach((definition, index) => {
+  definitions.forEach(definition => {
     const item = document.createElement("li");
-    const button = document.createElement("button");
-    button.type = "button";
-    button.textContent = definition.typeName + " - V" + definition.typeVersion +
+    const link = document.createElement("a");
+    link.href = hashForDefinition(definition);
+    link.textContent = definition.typeName + " - V" + definition.typeVersion +
       (definition.hasInstances ? " (in use)" : "");
-    button.addEventListener("click", () => openDefinition(index));
-    item.append(button);
+    item.append(link);
     definitionList.append(item);
   });
   emptyList.hidden = definitions.length > 0;
+}
+
+function hashForDefinition(definition) {
+  return "#workflow/" + encodeURIComponent(definition.typeName) + "/" +
+    encodeURIComponent(definition.typeVersion);
+}
+
+function showRouteFromHash() {
+  const hash = location.hash.slice(1);
+  if (!hash) {
+    ++editVersion;
+    clearTimeout(validationTimer);
+    selectedDefinitionIndex = null;
+    editorView.hidden = true;
+    workflowList.hidden = false;
+    return;
+  }
+  const [route, encodedName, encodedVersion, ...extra] = hash.split("/");
+  if (route !== "workflow" || !encodedName || !encodedVersion || extra.length) {
+    showToast("Unknown workflow editor route.", "error");
+    return;
+  }
+  let typeName;
+  let typeVersion;
+  try {
+    typeName = decodeURIComponent(encodedName);
+    typeVersion = Number(decodeURIComponent(encodedVersion));
+  } catch {
+    showToast("Invalid workflow editor route.", "error");
+    return;
+  }
+  if (!Number.isInteger(typeVersion)) {
+    showToast("Invalid workflow editor route.", "error");
+    return;
+  }
+  const index = definitions.findIndex(definition =>
+    definition.typeName === typeName && Number(definition.typeVersion) === typeVersion
+  );
+  if (index < 0) {
+    selectedDefinitionIndex = null;
+    editorView.hidden = true;
+    workflowList.hidden = false;
+    showToast("Workflow definition " + typeName + " - V" + typeVersion + " was not found.", "error");
+    return;
+  }
+  if (selectedDefinitionIndex !== index || editorView.hidden) {
+    openDefinitionView(index);
+  }
 }
 
 function markDefinitionInUse(definition) {
@@ -73,7 +120,7 @@ function markDefinitionInUse(definition) {
     "This definition has workflow instances and is read-only. It can only be saved under a different Name and Version.";
 }
 
-function openDefinition(index) {
+function openDefinitionView(index) {
   const definition = definitions[index];
   if (!definition) return;
   selectedDefinitionIndex = index;
@@ -146,11 +193,9 @@ async function validate(version) {
 }
 
 document.getElementById("back-to-list").addEventListener("click", () => {
-  ++editVersion;
-  clearTimeout(validationTimer);
-  editorView.hidden = true;
-  workflowList.hidden = false;
+  location.hash = "";
 });
+window.addEventListener("hashchange", showRouteFromHash);
 
 editor.addEventListener("input", () => {
   const version = ++editVersion;
@@ -235,6 +280,9 @@ saveForm.addEventListener("submit", async event => {
     usageNote.textContent = "";
     saveWarning.hidden = true;
     saveModal.close();
+    if (location.hash !== hashForDefinition(savedDefinition)) {
+      location.hash = hashForDefinition(savedDefinition);
+    }
     showToast("Saved workflow definition " + typeName + " - V" + typeVersion + ".", "success");
   } catch (error) {
     saveModal.close();
@@ -289,8 +337,7 @@ deleteForm.addEventListener("submit", async event => {
     validatedDefinition = null;
     renderDefinitionList();
     deleteModal.close();
-    editorView.hidden = true;
-    workflowList.hidden = false;
+    location.hash = "";
     showToast("Deleted workflow definition " + deletedName + " - V" + deletedVersion + ".", "success");
   } catch (error) {
     deleteModal.close();
@@ -307,6 +354,7 @@ async function loadDefinitions() {
     if (!response.ok) throw new Error(result.error || "HTTP " + response.status);
     definitions = result;
     renderDefinitionList();
+    showRouteFromHash();
   } catch (error) {
     showToast("Could not load workflow definitions: " + String(error), "error");
   }
