@@ -2,6 +2,24 @@
 
 const EDGE_OPERATORS = ["-.->", "==>", "-->", "---"];
 
+/**
+ * @typedef {{ id: string; payload: object; isDecision: boolean; }} WorkflowNode
+ * @typedef {WorkflowNode & { hasShape: boolean; }} MermaidNode
+ * @typedef {{ from: string; to: string; label: string | null; }} MermaidEdge
+ * @typedef {{
+ *   nodes: WorkflowNode[];
+ *   tasks: WorkflowNode[];
+ *   edges: MermaidEdge[];
+ *   predecessors: Map<string, string[]>;
+ *   incomingEdges: Map<string, MermaidEdge[]>;
+ * }} ParsedFlowchart
+ */
+
+/**
+ * @param {string} source
+ * @param {number} lineNumber
+ * @returns {MermaidNode}
+ */
 function parseNode(source, lineNumber) {
   const match = /^([A-Za-z0-9_][A-Za-z0-9_-]*)(.*)$/.exec(source.trim());
   if (!match) throw new Error(`Invalid node declaration on line ${lineNumber}`);
@@ -10,36 +28,36 @@ function parseNode(source, lineNumber) {
   const rest = match[2].trim();
   if (!rest) return { id, payload: {}, isDecision: false, hasShape: false };
 
-  let content;
-  let isDecision = false;
-  if (rest.startsWith("((") && rest.endsWith("))")) {
-    content = rest.slice(2, -2);
-  } else if (rest.startsWith("{{") && rest.endsWith("}}")) {
-    content = rest.slice(2, -2);
-  } else if ((rest.startsWith("([") && rest.endsWith("])")) ||
-      (rest.startsWith("[(") && rest.endsWith(")]"))) {
-    content = rest.slice(2, -2);
-  } else if ((rest.startsWith("[/") && rest.endsWith("/]")) ||
-      (rest.startsWith("[\\") && rest.endsWith("\\]"))) {
-    content = rest.slice(2, -2);
-  } else if (rest.startsWith(">") && rest.endsWith("]")) {
-    content = rest.slice(1, -1);
-  } else {
-    const wrappers = { "[": "]", "(": ")", "{": "}" };
-    const close = wrappers[rest[0]];
-    if (!close || !rest.endsWith(close)) {
-      throw new Error(`Unsupported Mermaid node shape on line ${lineNumber}`);
-    }
-    content = rest.slice(1, -1);
-    isDecision = rest[0] === "{";
+  const specialShape =
+    (rest.startsWith("((") && rest.endsWith("))")) ||
+    (rest.startsWith("{{") && rest.endsWith("}}")) ||
+    ((rest.startsWith("([") && rest.endsWith("])")) ||
+      (rest.startsWith("[(") && rest.endsWith(")]"))) ||
+    ((rest.startsWith("[/") && rest.endsWith("/]")) ||
+      (rest.startsWith("[\\") && rest.endsWith("\\]"))) ||
+    (rest.startsWith(">") && rest.endsWith("]"));
+  /** @type {Record<string, string>} */
+  const wrappers = { "[": "]", "(": ")", "{": "}" };
+  const close = wrappers[rest[0]];
+  const simpleShape = close && rest.endsWith(close);
+  if (!specialShape && !simpleShape) {
+    throw new Error(`Unsupported Mermaid node shape on line ${lineNumber}`);
   }
+  const isDecision = !specialShape && rest[0] === "{";
   return { id, payload: {}, isDecision, hasShape: true };
 }
 
+/**
+ * @param {string} line
+ * @param {number} lineNumber
+ * @returns {[string, string, string | null] | null}
+ */
 function splitEdge(line, lineNumber) {
   const stack = [];
+  /** @type {Record<string, string>} */
   const openers = { "[": "]", "(": ")", "{": "}" };
   let quote = null;
+  /** @type {{ start: number; end: number; } | null} */
   let found = null;
 
   for (let i = 0; i < line.length; i++) {
@@ -85,6 +103,10 @@ function splitEdge(line, lineNumber) {
   return [left, right, label];
 }
 
+/**
+ * @param {string} text
+ * @returns {ParsedFlowchart}
+ */
 function parseMermaidFlowchart(text) {
   if (typeof text !== "string" || !text.trim()) {
     throw new Error("Workflow definition must be non-empty Mermaid flowchart text");
@@ -101,11 +123,19 @@ function parseMermaidFlowchart(text) {
     }
     lines.splice(0, frontmatterEnd + 1);
   }
+  /** @type {Map<string, MermaidNode>} */
   const nodesById = new Map();
+  /** @type {MermaidEdge[]} */
   const edges = [];
+  /** @type {Map<string, MermaidEdge[]>} */
   const incomingEdges = new Map();
   let headerSeen = false;
 
+  /**
+   * @param {string} source
+   * @param {number} lineNumber
+   * @returns {string}
+   */
   const registerNode = (source, lineNumber) => {
     const node = parseNode(source, lineNumber);
     const existing = nodesById.get(node.id);
@@ -138,7 +168,9 @@ function parseMermaidFlowchart(text) {
       const to = registerNode(target, lineNumber);
       const parsedEdge = { from, to, label };
       edges.push(parsedEdge);
-      incomingEdges.get(to).push(parsedEdge);
+      const targetEdges = incomingEdges.get(to);
+      if (targetEdges == null) throw new Error(`Missing incoming-edge list for node "${to}"`);
+      targetEdges.push(parsedEdge);
     } else {
       registerNode(line, lineNumber);
     }
@@ -147,30 +179,48 @@ function parseMermaidFlowchart(text) {
   if (!headerSeen) throw new Error("Mermaid definition is missing a flowchart header");
   if (!nodesById.has("END")) throw new Error('Workflow definition must contain a node named "END"');
   const labeledNonDecision = edges.find(edge =>
-    edge.label !== null && !nodesById.get(edge.from).isDecision
+    edge.label !== null && !nodesById.get(edge.from)?.isDecision
   );
   if (labeledNonDecision) {
     throw new Error(`Labeled edges are only allowed from decision nodes ("${labeledNonDecision.from}")`);
   }
 
   const ids = [...nodesById.keys()];
+  /** @type {Map<string, string[]>} */
   const predecessors = new Map(ids.map(id => [id, []]));
+  /** @type {Map<string, string[]>} */
   const successors = new Map(ids.map(id => [id, []]));
   for (const { from, to } of edges) {
-    predecessors.get(to).push(from);
-    successors.get(from).push(to);
+    const targetPredecessors = predecessors.get(to);
+    const sourceSuccessors = successors.get(from);
+    if (targetPredecessors == null || sourceSuccessors == null) {
+      throw new Error("Workflow graph contains an edge for an unknown node");
+    }
+    targetPredecessors.push(from);
+    sourceSuccessors.push(to);
   }
-  if (successors.get("END").length) throw new Error('The "END" node cannot have outgoing edges');
+  const endSuccessors = successors.get("END");
+  if (endSuccessors == null) throw new Error('The "END" node is missing from the workflow graph');
+  if (endSuccessors.length) throw new Error('The "END" node cannot have outgoing edges');
 
-  const indegree = new Map(ids.map(id => [id, predecessors.get(id).length]));
+  const indegree = new Map(ids.map(id => {
+    const nodePredecessors = predecessors.get(id);
+    if (nodePredecessors == null) throw new Error(`Missing predecessor list for node "${id}"`);
+    return [id, nodePredecessors.length];
+  }));
   const queue = ids.filter(id => indegree.get(id) === 0);
   const topologicalOrder = [];
   while (queue.length) {
     const id = queue.shift();
+    if (id == null) break;
     topologicalOrder.push(id);
-    for (const next of successors.get(id)) {
-      indegree.set(next, indegree.get(next) - 1);
-      if (indegree.get(next) === 0) queue.push(next);
+    const nextNodes = successors.get(id);
+    if (nextNodes == null) throw new Error(`Missing successor list for node "${id}"`);
+    for (const next of nextNodes) {
+      const degree = indegree.get(next);
+      if (degree == null) throw new Error(`Missing indegree for node "${next}"`);
+      indegree.set(next, degree - 1);
+      if (degree - 1 === 0) queue.push(next);
     }
   }
   if (topologicalOrder.length !== ids.length) throw new Error("Workflow Mermaid graph must not contain cycles");
@@ -178,7 +228,11 @@ function parseMermaidFlowchart(text) {
   const reachesEnd = new Set(["END"]);
   const reverseQueue = ["END"];
   while (reverseQueue.length) {
-    for (const previous of predecessors.get(reverseQueue.shift())) {
+    const current = reverseQueue.shift();
+    if (current == null) break;
+    const previousNodes = predecessors.get(current);
+    if (previousNodes == null) throw new Error(`Missing predecessor list for node "${current}"`);
+    for (const previous of previousNodes) {
       if (!reachesEnd.has(previous)) {
         reachesEnd.add(previous);
         reverseQueue.push(previous);
@@ -188,11 +242,11 @@ function parseMermaidFlowchart(text) {
   const missingEndPath = ids.find(id => !reachesEnd.has(id));
   if (missingEndPath) throw new Error(`Mermaid node "${missingEndPath}" has no path to END`);
 
-  const nodes = topologicalOrder.map(id => ({
-    id,
-    payload: nodesById.get(id).payload,
-    isDecision: nodesById.get(id).isDecision
-  }));
+  const nodes = topologicalOrder.map(id => {
+    const node = nodesById.get(id);
+    if (node == null) throw new Error(`Missing parsed definition for node "${id}"`);
+    return { id, payload: node.payload, isDecision: node.isDecision };
+  });
   return {
     nodes,
     tasks: nodes.filter(node => node.id !== "END"),
