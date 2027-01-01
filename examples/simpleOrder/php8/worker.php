@@ -62,7 +62,7 @@ $worker->assignMethod('createOrder', static function (array $workflowState): str
         ['orderId' => $orderId, 'order' => $input],
         ['filterValue2' => $orderId]
     );
-}, 2);
+});
 
 $worker->assignMethod('determineDocType', static function (array $workflowState): string {
     $orderId = $workflowState['taskStates']['createOrder']['payload']['orderId'];
