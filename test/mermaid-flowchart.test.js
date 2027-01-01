@@ -130,6 +130,9 @@ test("renders Mermaid source safely inside an HTML document", () => {
 
   assert.match(html, /mermaid\.run/);
   assert.match(html, /securityLevel: "strict"/);
+  assert.match(html, /rel="icon" type="image\/svg\+xml" href="data:image\/svg\+xml,/);
+  assert.match(html, /viewBox='0 0 32 32'/);
+  assert.doesNotMatch(html, /iVBORw0KGgo=/);
   assert.doesNotMatch(html, /<\/script><script>alert/);
   assert.match(html, /\\u003c\/script>/);
 });
