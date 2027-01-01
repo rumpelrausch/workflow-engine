@@ -36,6 +36,7 @@ Authorization: Bearer <BEARER_TOKEN>
 
 `GET /events/workflow/{workflowId}` is public and does not require a bearer token.
 `GET /docs/api` is public and provides searchable, interactive API documentation without an endpoint execution panel.
+`GET /workflowDefinitionEditor` is public and initially lists saved workflow definitions; selecting one opens it in a live Mermaid editor. Saving requires a bearer token and is enabled only after validation; the API validates the same worker-SDK flowchart syntax before persisting a definition.
 `GET /workflowDefinition/html/{typeName}/{typeVersion}` is also public and returns an HTML page that renders the stored Mermaid definition.
 `GET /workflow/html/{id}` renders the stored Mermaid definition for that workflow instance, with the workflow ID and overall state below the Mermaid title. Finished tasks and a finished workflow's `END` node get check icons; errored tasks and an errored workflow's `END` node get alert icons. Click a non-idle task to toggle its details to the right of the node: state, error message if present, then the remaining payload. Click `END` to toggle the workflow state and `workflow_payload`. The page subscribes to the workflow SSE endpoint and redraws only when task states, payloads, or the overall state change, while preserving scroll position and any open details panel. It returns 404 if the workflow or its matching type/version definition is missing.
 

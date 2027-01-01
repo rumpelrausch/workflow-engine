@@ -4,6 +4,10 @@ const path = require("node:path");
 const { pool, initialize } = require("./db");
 const { parseWorkflowFilter } = require("./workflow-filter");
 const { renderWorkflowHtml } = require("./workflow-html");
+const {
+  renderWorkflowDefinitionEditorHtml,
+  validateWorkflowDefinition
+} = require("./workflow-definition-editor");
 const { renderApiDocsHtml } = require("./api-docs");
 const { listMarkdownDocuments, renderHomePage, renderMarkdownPage } = require("./home-page");
 
@@ -25,6 +29,12 @@ app.use((req, res, next) => {
     return next();
   }
   if (req.method === "GET" && req.path === "/docs/api") {
+    return next();
+  }
+  if (req.method === "GET" && req.path === "/workflowDefinitionEditor") {
+    return next();
+  }
+  if (req.method === "POST" && req.path === "/workflowDefinitionEditor/validate") {
     return next();
   }
   if (req.method === "GET" && /^\/events\/workflow\/[^/]+$/.test(req.path)) {
@@ -188,6 +198,39 @@ const openapiSpec = {
         }
       }
     },
+    "/workflowDefinitionEditor": {
+      get: {
+        summary: "Edit and preview workflow definitions",
+        description: "Public Mermaid flowchart editor. The live preview accepts only syntax supported by the workflow engine.",
+        security: [],
+        responses: {
+          "200": { description: "Workflow definition editor", content: { "text/html": { schema: { type: "string" } } } }
+        }
+      }
+    },
+    "/workflowDefinitionEditor/validate": {
+      post: {
+        summary: "Validate editor workflow definition syntax",
+        description: "Checks a definition using the same Mermaid flowchart subset supported by workflow workers.",
+        security: [],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["definition"],
+                properties: { definition: { type: "string", description: "Mermaid workflow flowchart text." } }
+              }
+            }
+          }
+        },
+        responses: {
+          "200": { description: "Definition uses supported syntax" },
+          "422": { description: "Invalid or unsupported definition syntax" }
+        }
+      }
+    },
     "/workflowDefinition": {
       post: {
         summary: "Create a workflow definition",
@@ -208,7 +251,7 @@ const openapiSpec = {
             }
           }
         },
-        responses: { "200": { description: "Created workflow definition" }, "422": { description: "Invalid definition data" } }
+        responses: { "200": { description: "Created workflow definition" }, "422": { description: "Invalid definition data or unsupported Mermaid syntax" } }
       }
     },
     "/workflowDefinition/{typeName}/{typeVersion}": {
@@ -234,7 +277,7 @@ const openapiSpec = {
             }
           }
         },
-        responses: { "200": { description: "Updated definition" }, "422": { description: "Invalid definition data" } }
+        responses: { "200": { description: "Updated definition" }, "422": { description: "Invalid definition data or unsupported Mermaid syntax" } }
       },
       patch: {
         summary: "Update a workflow definition",
@@ -253,7 +296,7 @@ const openapiSpec = {
             }
           }
         },
-        responses: { "200": { description: "Updated definition" }, "422": { description: "Invalid definition data" } }
+        responses: { "200": { description: "Updated definition" }, "422": { description: "Invalid definition data or unsupported Mermaid syntax" } }
       },
       delete: { summary: "Delete a workflow definition", responses: { "204": { description: "Deleted" } } }
     },
@@ -438,6 +481,25 @@ app.get("/docs/api", (req, res) => {
   res.type("html").send(renderApiDocsHtml(openapiSpec));
 });
 
+app.get("/workflowDefinitionEditor", async (req, res, next) => {
+  try {
+    const [rows] = await pool.execute(
+      "SELECT type_name, type_version, definition FROM workflow_templates ORDER BY type_name, type_version"
+    );
+    const definitions = rows.map(row => ({
+      typeName: row.type_name,
+      typeVersion: Number(row.type_version),
+      definition: row.definition
+    }));
+    res.type("html").send(renderWorkflowDefinitionEditorHtml(definitions));
+  } catch (error) { next(error); }
+});
+
+app.post("/workflowDefinitionEditor/validate", (req, res) => {
+  const result = validateWorkflowDefinition(req.body?.definition);
+  res.status(result.valid ? 200 : 422).json(result);
+});
+
 app.get("/meta", (req, res) => {
   res.type("application/json").send(openapiSpec);
 });
@@ -476,6 +538,8 @@ async function saveTemplate(req, res, next) {
       !Number.isInteger(Number(typeVersion)) || typeof definition !== "string") {
     return res.status(422).json({ error: "typeName, integer typeVersion, and string definition are required" });
   }
+  const validation = validateWorkflowDefinition(definition);
+  if (!validation.valid) return res.status(422).json({ error: validation.error });
   try {
     await pool.execute(
       `INSERT INTO workflow_templates (type_name, type_version, definition)
