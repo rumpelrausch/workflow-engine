@@ -5,12 +5,14 @@ const MAX_PROCESSED_TASKS = 100;
 const path = require("node:path");
 require("dotenv").config({ path: path.join(__dirname, ".env") });
 
-const { WorkflowWorker } = require("../../../SDK/Nodejs/workflow-worker");
+const { WorkflowWorker, MustRetryError } = require("../../../SDK/Nodejs/workflow-worker");
 const setTimeout = require("node:timers/promises").setTimeout;
 
 function completed(payload = {}, additionalParams = {}) {
   return JSON.stringify({ state: "finished", payload, ...additionalParams });
 }
+
+let retryCount = 0;
 
 /**
  * @param {WorkflowWorker} worker
@@ -37,7 +39,12 @@ async function assignMethods(worker) {
     const input = workflowState.taskStates.loadData.payload.order;
     const orderId = `SO-${workflowState.id}`;
     console.log(`Created order ${orderId} for ${input.customer}`);
-    await setTimeout(2000);
+    while(retryCount < 30) {
+      console.log('Waiting for async order creation success');
+      retryCount++;
+      throw new MustRetryError(1);
+    }
+    // await setTimeout(2000);
     return completed({ orderId, order: input }, {filterValue2: orderId});
   });
   worker.assignMethod("determineDocType", async workflowState => {

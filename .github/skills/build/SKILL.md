@@ -53,9 +53,10 @@ Main tasks:
     "payload": {}  // JSON supplied during creation; defaults to {} if omitted
     "workflowState": {
       <string>: { // unique task id, entirely defined by workers, not in this service
-        "state": <string>, // "assigned", "running", "finished", "error", "retry", "skipped"
+        "state": <string>, // "assigned", "running", "finished", "error", "retry", "skipped", "waiting"
         "conditionResult": <string>, // present for finished diamond decision nodes
         "updateDate": <integer>, // utc unix timestamp
+        "retryAfterSeconds": <integer>, // present for waiting tasks
         "payload": {}  // optional values defined by workers
       }
     }
@@ -127,17 +128,19 @@ Main tasks:
         "filterValue1": <string|null>, // optional; update workflow filter values
         "filterValue2": <string|null>,
         "filterValue3": <string|null>,
-        "filterValue4": <string|null>
+        "filterValue4": <string|null>,
+        "retryAfterSeconds": <integer> // required when setting state to "waiting"
       }
     ```
     Sets the state string of a task and atomically updates its payload, optional conditionResult, and any supplied workflow filter values.
     Fails with 404 if workflow or task don't exist.
-    Fails with 428 if state is not "running", "finished", "error", "retry" or "skipped".
+    Fails with 428 if state is not "running", "finished", "error", "retry", "skipped" or "waiting".
     Fails with 422 if one of the prerequisites fail:
-      - "running" needs state "assigned", "running" or "retry".
+      - "running" needs state "assigned", "running", "retry", or "waiting" after its retry interval elapses.
       - "finished" and "error" need state "running" or the current state.
       - "retry" needs state "error" or "retry" and reactivates the workflow.
       - "skipped" needs state "assigned", "retry" or "skipped".
+      - "waiting" needs state "running" and a non-negative integer "retryAfterSeconds".
     A finished diamond decision task includes a string "conditionResult" matching the selected Mermaid edge label.
     The SDK marks unselected branch tasks as "skipped".
     Always returns the full workflow state JSON.

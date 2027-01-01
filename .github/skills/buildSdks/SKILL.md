@@ -58,6 +58,7 @@ Main tasks:
     "state", "payload", optional "conditionResult", and "filterValue1" to "filterValue4" are stored via "PATCH /workflow/tasks/$workflowId/$taskName/$state"
     - Exceptions are caught by SDK.
       - Sets "state" to "error" and "payload" to `{"errorMessage": <string>}`
+      - A `MustRetryError` in Node.js or `MustRetryException` in PHP 8 sets "state" to "waiting" with "retryAfterSeconds"; the task is called again only after that interval from its persisted update date.
 7. Go to 1.
 
 - A task in state "retry" is eligible to run again when its predecessors are finished. Setting a task to "retry" from "error" reactivates its workflow.

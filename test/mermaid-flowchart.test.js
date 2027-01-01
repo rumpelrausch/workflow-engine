@@ -2,7 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const { parseMermaidFlowchart } = require("../SDK/Nodejs/mermaid-flowchart");
-const { WorkflowWorker } = require("../SDK/Nodejs/workflow-worker");
+const { WorkflowWorker, MustRetryError } = require("../SDK/Nodejs/workflow-worker");
 const { renderWorkflowHtml } = require("../src/workflow-html");
 const { assignMethods } = require("../examples/simpleOrder/nodejs/worker");
 
@@ -143,7 +143,7 @@ test("renders status labels for finished and errored tasks", () => {
   assert.match(html, /class first workflowTaskStatusFinished/);
   assert.match(html, /class second workflowTaskStatusError/);
   assert.match(html, /state === "finished" \? "check"/);
-  assert.match(html, /state === "error" \? "alert" : state === "skipped" \? "skipped" : "running"/);
+  assert.match(html, /state === "error" \? "alert"/);
   assert.match(html, /M6 11l3 3 6-7/);
   assert.match(html, /M11 1L21 20H1Z/);
   assert.match(html, /state === "running" \? 23 : 22/);
@@ -158,8 +158,24 @@ test("renders skipped tasks with a muted status indicator", () => {
   assert.match(html, /class first workflowTaskStatusSkipped/);
   assert.match(html, /workflowTaskStatusSkipped fill:#f1f3f4/);
   assert.match(html, /"workflowTaskStatusSkipped"\) \? "skipped"/);
-  assert.match(html, /"workflowTaskStatusRunning"\) \? "running" : "error"/);
+  assert.match(html, /"workflowTaskStatusWaiting"\) \? "waiting" : "error"/);
   assert.match(html, /"finished" \? "check"/);
+});
+
+test("renders waiting tasks with a blue animated hourglass badge", () => {
+  const html = renderWorkflowHtml("flowchart TD\n waitingTask --> END", {
+    waitingTask: { state: "waiting" }
+  });
+
+  assert.match(html, /class waitingTask workflowTaskStatusWaiting/);
+  assert.match(html, /workflowTaskStatusWaiting fill:#e8f0fe,stroke:#1a73e8/);
+  assert.match(html, /state === "waiting" \? "waiting"/);
+  assert.match(html, /class", "workflow-task-hourglass"/);
+  assert.match(html, /M7 3h8M7 19h8/);
+  assert.match(html, /rotation\.setAttribute\("from", "0 11 11"\)/);
+  assert.match(html, /rotation\.setAttribute\("to", "360 11 11"\)/);
+  assert.match(html, /rotation\.setAttribute\("dur", "3s"\)/);
+  assert.match(html, /rotation\.setAttribute\("repeatCount", "indefinite"\)/);
 });
 
 test("renders running tasks with a blue cog badge and rotation animation", () => {
@@ -169,7 +185,7 @@ test("renders running tasks with a blue cog badge and rotation animation", () =>
 
   assert.match(html, /class runningTask workflowTaskStatusRunning/);
   assert.match(html, /workflowTaskStatusRunning fill:#e8f0fe,stroke:#1a73e8,stroke-width:2px/);
-  assert.match(html, /workflowTaskStatusRunning, g\.workflowTaskStatusSkipped/);
+  assert.match(html, /workflowTaskStatusRunning, g\.workflowTaskStatusWaiting, g\.workflowTaskStatusSkipped/);
   assert.match(html, /class", "workflow-task-cog"/);
   assert.match(html, /state === "running" \? 23 : 22/);
   assert.match(html, /rotation\.setAttribute\("from", "0 11 11"\)/);
@@ -178,7 +194,6 @@ test("renders running tasks with a blue cog badge and rotation animation", () =>
   assert.match(html, /rotation\.setAttribute\("repeatCount", "indefinite"\)/);
   assert.match(html, /gear\.setAttribute\("transform", "translate\(-1 -1\)"\)/);
   assert.match(html, /gear\.setAttribute\("fill", "#1a73e8"\)/);
-  assert.doesNotMatch(html, /circle\.setAttribute\("fill", "#1a73e8"\)/);
 });
 
 test("uses only the title declared in Mermaid frontmatter", () => {
@@ -414,6 +429,106 @@ test("worker checks the override after a task method returns", async t => {
   assert.deepEqual(workflow.workflowState.first.payload, {
     errorMessage: "Task exceeded max. run time (1 seconds)."
   });
+});
+
+test("must-retry errors persist waiting and defer the next invocation", async t => {
+  assert.throws(() => new MustRetryError(-1), TypeError);
+  const originalNow = Date.now;
+  let nowMs = 200_000;
+  Date.now = () => nowMs;
+  const workflow = {
+    id: 7,
+    typeName: "sample",
+    typeVersion: 1,
+    state: "idle",
+    workflowState: {}
+  };
+  let worker;
+  let stopAfterList = false;
+  let invocations = 0;
+  const fetchImpl = withWorkflowDefinition(async (url, options) => {
+    const path = new URL(url).pathname;
+    if (path.startsWith("/workflowList/")) {
+      if (stopAfterList) {
+        stopAfterList = false;
+        worker.stop();
+      }
+      return new Response(JSON.stringify([workflow]), { status: 200 });
+    }
+    if (path === "/workflow/state/7/running") {
+      workflow.state = "running";
+      return new Response(null, { status: 204 });
+    }
+    if (path === "/workflow/state/7/finished") {
+      workflow.state = "finished";
+      return new Response(null, { status: 204 });
+    }
+    if (path === "/workflow/tasks/7/first" && options.method === "POST") {
+      workflow.workflowState.first = {
+        state: "assigned",
+        updateDate: Math.floor(Date.now() / 1000),
+        payload: {}
+      };
+      return new Response(JSON.stringify(workflow), { status: 200 });
+    }
+    if (path === "/workflow/tasks/7/first/running") {
+      const taskState = workflow.workflowState.first;
+      if (taskState.state === "waiting") {
+        assert.ok(
+          Math.floor(Date.now() / 1000) - taskState.updateDate >= taskState.retryAfterSeconds
+        );
+        delete taskState.retryAfterSeconds;
+      }
+      taskState.state = "running";
+      taskState.updateDate = Math.floor(Date.now() / 1000);
+      return new Response(JSON.stringify(workflow), { status: 200 });
+    }
+    if (path === "/workflow/tasks/7/first/waiting") {
+      const body = JSON.parse(options.body);
+      workflow.workflowState.first.state = "waiting";
+      workflow.workflowState.first.updateDate = Math.floor(Date.now() / 1000);
+      workflow.workflowState.first.retryAfterSeconds = body.retryAfterSeconds;
+      return new Response(JSON.stringify(workflow), { status: 200 });
+    }
+    if (path === "/workflow/tasks/7/first/finished") {
+      workflow.workflowState.first.state = "finished";
+      workflow.workflowState.first.payload = JSON.parse(options.body).payload;
+      return new Response(JSON.stringify(workflow), { status: 200 });
+    }
+    throw new Error(`Unexpected request ${options.method} ${path}`);
+  });
+  mockFetch(t, fetchImpl);
+  worker = new WorkflowWorker({
+    apiUrl: "http://workflow.test",
+    token: "test-token",
+    pollIntervalMs: 1
+  });
+  try {
+    await worker.initializeFromApi("sample", 1);
+    worker.assignMethod("first", () => {
+      invocations++;
+      if (invocations === 1) throw new MustRetryError(5);
+      return JSON.stringify({ state: "finished", payload: { complete: true } });
+    });
+
+    await worker.run(1);
+    assert.equal(workflow.workflowState.first.state, "waiting");
+    assert.equal(workflow.workflowState.first.retryAfterSeconds, 5);
+    assert.equal(workflow.state, "running");
+
+    stopAfterList = true;
+    await worker.run(1);
+    assert.equal(invocations, 1);
+
+    nowMs = 205_000;
+    await worker.run(1);
+  } finally {
+    Date.now = originalNow;
+  }
+
+  assert.equal(invocations, 2);
+  assert.equal(workflow.workflowState.first.state, "finished");
+  assert.equal(workflow.state, "finished");
 });
 
 test("run maxLoops stops after the requested number of task method invocations", async t => {

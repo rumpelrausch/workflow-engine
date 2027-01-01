@@ -38,7 +38,7 @@ The current parser supports `flowchart`/`graph` directions, common node shapes, 
 | `run(maxLoops)` | async; accepts optional non-negative integer | blocking; accepts `?int $maxLoops = null` | Start polling and executing workflows. `maxLoops` limits task method invocations for that call; omit it for unlimited polling. |
 | `stop()` | direct | direct | Request the polling loop to stop after its current operation. |
 
-Initialization and assignment return the worker instance for chaining. Node.js exports `WorkflowApiError` with a `status` property; PHP exposes `WorkflowApiException` with `statusCode`.
+Initialization and assignment return the worker instance for chaining. Node.js exports `WorkflowApiError` with a `status` property and `MustRetryError`; PHP exposes `WorkflowApiException` with `statusCode` and `MustRetryException`.
 Since `initializeFromApi()` performs an HTTP request, await its promise before calling `assignMethod()`.
 
 ## Task callback signature
@@ -65,11 +65,17 @@ type WorkflowState = {
   filterValue3?: string | null;
   filterValue4?: string | null;
   payload: Record<string, unknown>;
-  taskStates: Record<string, Record<string, unknown>>;
+  taskStates: Record<string, {
+    state: "assigned" | "running" | "finished" | "error" | "retry" | "skipped" | "waiting";
+    updateDate: number;
+    retryAfterSeconds?: number;
+    payload: Record<string, unknown>;
+    conditionResult?: string;
+  }>;
 };
 ```
 
-The `taskStates` property maps task IDs to their snapshots. Each task entry contains `state`, `updateDate`, and `payload`; decision tasks may also have `conditionResult`.
+The `taskStates` property maps task IDs to their snapshots. Waiting entries also include `retryAfterSeconds`; decision tasks may include `conditionResult`.
 
 `maxRunningSeconds` defaults to 600 seconds in Node.js and 60 seconds in PHP 8, and can be overridden per task. The SDK compares the current time with the task's persisted `updateDate` while polling and after the callback returns; if the limit is exceeded, it stores an `error` state with `{"errorMessage":"Task exceeded max. run time (<limit> seconds)."}`. No timer is used, so an in-progress callback is not interrupted.
 
@@ -88,6 +94,18 @@ The callback must return a JSON string representing an object with this shape:
 ```
 
 `conditionResult` is a top-level result property, not part of `payload`. For a successful diamond decision task, it is required and must exactly match an outgoing labeled edge; unlabeled outgoing edges remain active. Tasks on unselected branches are saved as `skipped`. Filter values are persisted on the workflow instance and are limited to 255 characters. A thrown exception or invalid result is recorded as an `error` task with an `errorMessage` in its payload; returning `"error"` also marks the workflow as errored.
+
+Throw `MustRetryError` in Node.js or `MustRetryException` in PHP 8 to defer a task without failing it:
+
+```js
+throw new MustRetryError(30);
+```
+
+```php
+throw new MustRetryException(30);
+```
+
+The integer argument is `retryAfterSeconds`. The SDK stores the task as `waiting` and updates its persisted `updateDate`; it invokes the callback again only after `now - updateDate >= retryAfterSeconds`.
 
 ## Node.js
 
@@ -159,4 +177,4 @@ From the repository root, run the PHP SDK tests with a fake workflow API; this d
 
 ## Duty cycle
 
-Workers poll up to 100 workflow-list entries for their configured `typeName` and `typeVersion`, limited to `idle` and `running` instances, prioritizing `running` workflows. They create only graph-ready tasks, use the task-creation endpoint to coordinate competing workers, mark tasks running, invoke the assigned method, and persist its returned state and payload. Tasks marked `retry` are re-run when graph-ready; setting a task to `retry` from `error` reactivates its workflow. Workflow instances are marked `running`, `finished`, or `error` by the SDK as appropriate.
+Workers poll up to 100 workflow-list entries for their configured `typeName` and `typeVersion`, limited to `idle` and `running` instances, prioritizing `running` workflows. They create only graph-ready tasks, use the task-creation endpoint to coordinate competing workers, mark tasks running, invoke the assigned method, and persist its returned state and payload. Tasks marked `retry` are re-run when graph-ready; waiting tasks are re-run only after their persisted retry interval expires. Setting a task to `retry` from `error` reactivates its workflow. Workflow instances are marked `running`, `finished`, or `error` by the SDK as appropriate.

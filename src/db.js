@@ -98,6 +98,7 @@ async function initialize() {
       task_name VARCHAR(255) NOT NULL,
       state VARCHAR(16) NOT NULL,
       update_date BIGINT UNSIGNED NOT NULL,
+      retry_after_seconds BIGINT UNSIGNED NULL,
       payload JSON NOT NULL,
       condition_result TEXT NULL,
       PRIMARY KEY (workflow_id, task_name),
@@ -111,6 +112,9 @@ async function initialize() {
   );
   if (!taskColumns.some(column => column.COLUMN_NAME === "condition_result")) {
     await pool.execute("ALTER TABLE workflow_tasks ADD COLUMN condition_result TEXT NULL");
+  }
+  if (!taskColumns.some(column => column.COLUMN_NAME === "retry_after_seconds")) {
+    await pool.execute("ALTER TABLE workflow_tasks ADD COLUMN retry_after_seconds BIGINT UNSIGNED NULL");
   }
 }
 

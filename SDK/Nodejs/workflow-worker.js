@@ -10,6 +10,17 @@ class WorkflowApiError extends Error {
   }
 }
 
+class MustRetryError extends Error {
+  constructor(retryAfterSeconds, message = "Task must retry") {
+    super(message);
+    if (!Number.isSafeInteger(retryAfterSeconds) || retryAfterSeconds < 0) {
+      throw new TypeError("retryAfterSeconds must be a non-negative safe integer");
+    }
+    this.name = "MustRetryError";
+    this.retryAfterSeconds = retryAfterSeconds;
+  }
+}
+
 class WorkflowWorker {
   static #DEFAULT_POLL_INTERVAL_MS = 1000;
   static #DEFAULT_MAX_RUNNING_TASK_SECONDS = 600;
@@ -77,7 +88,13 @@ class WorkflowWorker {
    *   filterValue3?: string | null,
    *   filterValue4?: string | null,
    *   payload: Record<string, unknown>,
-   *   taskStates: Record<string, Record<string, unknown>>
+   *   taskStates: Record<string, {
+   *     state: "assigned" | "running" | "finished" | "error" | "retry" | "skipped" | "waiting",
+   *     updateDate: number,
+   *     retryAfterSeconds?: number,
+   *     payload: Record<string, unknown>,
+   *     conditionResult?: string
+   *   }>
    * }) => string | Promise<string>} method
    * @param {number} maxRunningSeconds
    */
@@ -188,7 +205,8 @@ class WorkflowWorker {
         const taskState = taskStates[task.id];
         const isRetry = taskState?.state === "retry";
         const isAssigned = taskState?.state === "assigned";
-        if (taskState && !isRetry && !isAssigned) continue;
+        const isWaitingReady = taskState?.state === "waiting" && this.#isWaitingReady(taskState);
+        if (taskState && !isRetry && !isAssigned && !isWaitingReady) continue;
 
         const availability = this.#taskAvailability(task.id, taskStates);
         if (availability === "blocked") continue;
@@ -212,7 +230,7 @@ class WorkflowWorker {
         }
 
         let created = workflow;
-        if (!isRetry && !isAssigned) {
+        if (!isRetry && !isAssigned && !isWaitingReady) {
           try {
             created = await this.#request(
               `/workflow/tasks/${encodeURIComponent(workflow.id)}/${encodeURIComponent(task.id)}`,
@@ -251,6 +269,15 @@ class WorkflowWorker {
       activePredecessors++;
     }
     return incomingEdges.length === 0 || activePredecessors > 0 ? "ready" : "skipped";
+  }
+
+  #isWaitingReady(taskState) {
+    if (!Number.isSafeInteger(taskState.updateDate) ||
+        !Number.isSafeInteger(taskState.retryAfterSeconds) ||
+        taskState.retryAfterSeconds < 0) {
+      throw new Error("Waiting task has an invalid updateDate or retryAfterSeconds");
+    }
+    return Math.floor(Date.now() / 1000) - taskState.updateDate >= taskState.retryAfterSeconds;
   }
 
   async #executeTask(workflowId, task, workflow) {
@@ -302,10 +329,27 @@ class WorkflowWorker {
       const timeoutMessage = Number.isInteger(runningTaskState?.updateDate)
         ? this.#taskTimeoutMessage(task.id, runningTaskState)
         : null;
-      result = {
-        state: "error",
-        payload: { errorMessage: timeoutMessage || String(error?.message || error) }
-      };
+      if (timeoutMessage) {
+        result = { state: "error", payload: { errorMessage: timeoutMessage } };
+      } else if (error instanceof MustRetryError &&
+          Number.isSafeInteger(error.retryAfterSeconds) &&
+          error.retryAfterSeconds >= 0) {
+        result = { state: "waiting", retryAfterSeconds: error.retryAfterSeconds };
+      } else {
+        result = {
+          state: "error",
+          payload: { errorMessage: String(error?.message || error) }
+        };
+      }
+    }
+
+    if (result.state === "waiting") {
+      await this.#request(
+        `/workflow/tasks/${encodeURIComponent(workflowId)}/${encodeURIComponent(task.id)}/waiting`,
+        { method: "PATCH", body: { retryAfterSeconds: result.retryAfterSeconds } }
+      );
+      this.processedTasks++;
+      return;
     }
 
     const taskResultBody = { payload: result.payload };
@@ -379,4 +423,4 @@ class WorkflowWorker {
   }
 }
 
-module.exports = { WorkflowWorker, WorkflowApiError };
+module.exports = { WorkflowWorker, WorkflowApiError, MustRetryError };

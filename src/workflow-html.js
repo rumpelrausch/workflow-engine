@@ -13,6 +13,7 @@ function renderWorkflowHtml(definition, workflowState = {}, workflowId = null, w
     if (taskState.state === "finished") taskClasses.push(`class ${taskId} workflowTaskStatusFinished`);
     if (taskState.state === "error") taskClasses.push(`class ${taskId} workflowTaskStatusError`);
     if (taskState.state === "running") taskClasses.push(`class ${taskId} workflowTaskStatusRunning`);
+    if (taskState.state === "waiting") taskClasses.push(`class ${taskId} workflowTaskStatusWaiting`);
     if (taskState.state === "skipped") taskClasses.push(`class ${taskId} workflowTaskStatusSkipped`);
   }
   if (workflowOverallState === "finished") taskClasses.push("class END workflowTaskStatusFinished");
@@ -22,6 +23,7 @@ function renderWorkflowHtml(definition, workflowState = {}, workflowId = null, w
     "classDef workflowTaskStatusFinished fill:#e6f4ea,stroke:#188038,stroke-width:2px",
     "classDef workflowTaskStatusError fill:#fce8e6,stroke:#b3261e,stroke-width:2px",
     "classDef workflowTaskStatusRunning fill:#e8f0fe,stroke:#1a73e8,stroke-width:2px",
+    "classDef workflowTaskStatusWaiting fill:#e8f0fe,stroke:#1a73e8,stroke-width:2px",
     "classDef workflowTaskStatusSkipped fill:#f1f3f4,stroke:#80868b,stroke-width:2px,stroke-dasharray: 5 5",
     ...taskClasses
   ].join("\n");
@@ -74,17 +76,19 @@ function renderWorkflowHtml(definition, workflowState = {}, workflowId = null, w
       : definition;
     try {
       await mermaid.run({ nodes: [diagram] });
-      for (const node of diagram.querySelectorAll("g.workflowTaskStatusFinished, g.workflowTaskStatusError, g.workflowTaskStatusRunning, g.workflowTaskStatusSkipped")) {
+      for (const node of diagram.querySelectorAll("g.workflowTaskStatusFinished, g.workflowTaskStatusError, g.workflowTaskStatusRunning, g.workflowTaskStatusWaiting, g.workflowTaskStatusSkipped")) {
         const state = node.classList.contains("workflowTaskStatusFinished")
           ? "finished"
           : node.classList.contains("workflowTaskStatusSkipped") ? "skipped"
-            : node.classList.contains("workflowTaskStatusRunning") ? "running" : "error";
+            : node.classList.contains("workflowTaskStatusRunning") ? "running"
+              : node.classList.contains("workflowTaskStatusWaiting") ? "waiting" : "error";
         const bounds = node.getBBox();
         const badge = document.createElementNS("http://www.w3.org/2000/svg", "g");
         badge.setAttribute("class", "workflow-task-status");
         badge.setAttribute("role", "img");
         const label = state === "finished" ? "check"
-          : state === "error" ? "alert" : state === "skipped" ? "skipped" : "running";
+          : state === "error" ? "alert"
+            : state === "skipped" ? "skipped" : state === "waiting" ? "waiting" : "running";
         badge.setAttribute("aria-label", label);
         const rightOffset = state === "running" ? 23 : 22;
         badge.setAttribute("transform", \`translate(\${bounds.x + bounds.width - rightOffset},\${bounds.y + 2})\`);
@@ -134,6 +138,40 @@ function renderWorkflowHtml(definition, workflowState = {}, workflowId = null, w
           alertDot.setAttribute("r", "1");
           alertDot.setAttribute("fill", "#ffffff");
           badge.append(alertDot);
+        } else if (state === "waiting") {
+          const circle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+          circle.setAttribute("cx", "11");
+          circle.setAttribute("cy", "11");
+          circle.setAttribute("r", "10");
+          circle.setAttribute("fill", "#1a73e8");
+          badge.append(circle);
+          const hourglass = document.createElementNS("http://www.w3.org/2000/svg", "g");
+          hourglass.setAttribute("class", "workflow-task-hourglass");
+          const outline = document.createElementNS("http://www.w3.org/2000/svg", "path");
+          outline.setAttribute("d", "M7 3h8M7 19h8M8 4c0 3 6 6 6 7s-6 4-6 7M14 4c0 3-6 6-6 7s6 4 6 7");
+          outline.setAttribute("fill", "none");
+          outline.setAttribute("stroke", "#ffffff");
+          outline.setAttribute("stroke-width", "1.5");
+          outline.setAttribute("stroke-linecap", "round");
+          outline.setAttribute("stroke-linejoin", "round");
+          hourglass.append(outline);
+          const sand = document.createElementNS("http://www.w3.org/2000/svg", "path");
+          sand.setAttribute("d", "M9 5l2 3 2-3M9 17l2-3 2 3");
+          sand.setAttribute("fill", "none");
+          sand.setAttribute("stroke", "#ffffff");
+          sand.setAttribute("stroke-width", "1.5");
+          sand.setAttribute("stroke-linecap", "round");
+          sand.setAttribute("stroke-linejoin", "round");
+          hourglass.append(sand);
+          const rotation = document.createElementNS("http://www.w3.org/2000/svg", "animateTransform");
+          rotation.setAttribute("attributeName", "transform");
+          rotation.setAttribute("type", "rotate");
+          rotation.setAttribute("from", "0 11 11");
+          rotation.setAttribute("to", "360 11 11");
+          rotation.setAttribute("dur", "3s");
+          rotation.setAttribute("repeatCount", "indefinite");
+          hourglass.append(rotation);
+          badge.append(hourglass);
         } else {
           const cog = document.createElementNS("http://www.w3.org/2000/svg", "g");
           cog.setAttribute("class", "workflow-task-cog");

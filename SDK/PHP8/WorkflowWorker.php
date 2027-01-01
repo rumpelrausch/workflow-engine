@@ -73,7 +73,13 @@ final class WorkflowWorker
      *     filterValue3?: string|null,
      *     filterValue4?: string|null,
      *     payload: array<string, mixed>,
-     *     taskStates: array<string, array<string, mixed>>
+     *     taskStates: array<string, array{
+     *         state: 'assigned'|'running'|'finished'|'error'|'retry'|'skipped'|'waiting',
+     *         updateDate: int,
+     *         retryAfterSeconds?: int,
+     *         payload: array<string, mixed>,
+     *         conditionResult?: string
+     *     }>
      * }): string $method
      */
     public function assignMethod(
@@ -473,7 +479,9 @@ final class WorkflowWorker
                     : null;
                 $isRetry = $existingTaskState === 'retry';
                 $isAssigned = $existingTaskState === 'assigned';
-                if ($hasExistingTask && !$isRetry && !$isAssigned) {
+                $isWaitingReady = $existingTaskState === 'waiting' &&
+                    $this->isWaitingReady($taskStates->{$task['id']});
+                if ($hasExistingTask && !$isRetry && !$isAssigned && !$isWaitingReady) {
                     continue;
                 }
 
@@ -505,7 +513,7 @@ final class WorkflowWorker
                 }
 
                 $created = $workflow;
-                if (!$isRetry && !$isAssigned) {
+                if (!$isRetry && !$isAssigned && !$isWaitingReady) {
                     try {
                         $created = $this->request(
                             '/workflow/tasks/' . rawurlencode($workflowId) . '/' . rawurlencode($task['id']),
@@ -562,6 +570,16 @@ final class WorkflowWorker
             $activePredecessors++;
         }
         return $incoming === [] || $activePredecessors > 0 ? 'ready' : 'skipped';
+    }
+
+    private function isWaitingReady(object $taskState): bool
+    {
+        if (!is_int($taskState->updateDate ?? null) ||
+            !is_int($taskState->retryAfterSeconds ?? null) ||
+            $taskState->retryAfterSeconds < 0) {
+            throw new RuntimeException('Waiting task has an invalid updateDate or retryAfterSeconds');
+        }
+        return time() - $taskState->updateDate >= $taskState->retryAfterSeconds;
     }
 
     private function isWorkflowComplete(object $taskStates): bool
@@ -632,6 +650,19 @@ final class WorkflowWorker
                     throw new UnexpectedValueException("$name must be a string of at most 255 characters or null");
                 }
             }
+        } catch (MustRetryException $error) {
+            $timeoutMessage = is_int($runningTaskState->updateDate ?? null)
+                ? $this->taskTimeoutMessage($task['id'], $runningTaskState)
+                : null;
+            $result = $timeoutMessage === null
+                ? (object)[
+                    'state' => 'waiting',
+                    'retryAfterSeconds' => $error->retryAfterSeconds
+                ]
+                : (object)[
+                    'state' => 'error',
+                    'payload' => (object)['errorMessage' => $timeoutMessage]
+                ];
         } catch (Throwable $error) {
             $timeoutMessage = is_int($runningTaskState->updateDate ?? null)
                 ? $this->taskTimeoutMessage($task['id'], $runningTaskState)
@@ -640,6 +671,15 @@ final class WorkflowWorker
                 'state' => 'error',
                 'payload' => (object)['errorMessage' => $timeoutMessage ?? $error->getMessage()]
             ];
+        }
+
+        if ($result->state === 'waiting') {
+            $this->request(
+                '/workflow/tasks/' . rawurlencode($workflowId) . '/' . rawurlencode($task['id']) . '/waiting',
+                'PATCH',
+                ['retryAfterSeconds' => $result->retryAfterSeconds]
+            );
+            return;
         }
 
         $taskResultBody = ['payload' => $result->payload];
@@ -732,5 +772,19 @@ final class WorkflowApiException extends RuntimeException
     {
         parent::__construct($message);
         $this->statusCode = $statusCode;
+    }
+
+    final class MustRetryException extends RuntimeException
+    {
+        public int $retryAfterSeconds;
+
+        public function __construct(int $retryAfterSeconds, string $message = 'Task must retry')
+        {
+            if ($retryAfterSeconds < 0) {
+                throw new InvalidArgumentException('retryAfterSeconds must be non-negative');
+            }
+            parent::__construct($message);
+            $this->retryAfterSeconds = $retryAfterSeconds;
+        }
     }
 }

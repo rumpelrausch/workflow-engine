@@ -80,7 +80,7 @@ async function getWorkflow(id) {
   if (!rows.length) return null;
   const workflow = rows[0];
   const [taskRows] = await pool.execute(
-    "SELECT task_name, state, update_date, payload, condition_result FROM workflow_tasks WHERE workflow_id = ?",
+    "SELECT task_name, state, update_date, retry_after_seconds, payload, condition_result FROM workflow_tasks WHERE workflow_id = ?",
     [id]
   );
   const workflowState = {};
@@ -90,6 +90,9 @@ async function getWorkflow(id) {
       updateDate: Number(task.update_date),
       payload: parsePayload(task.payload)
     };
+    if (task.retry_after_seconds !== null) {
+      workflowState[task.task_name].retryAfterSeconds = Number(task.retry_after_seconds);
+    }
     if (task.condition_result !== null) {
       workflowState[task.task_name].conditionResult = task.condition_result;
     }
@@ -154,7 +157,19 @@ const openapiSpec = {
           filterValue2: { type: "string", nullable: true },
           filterValue3: { type: "string", nullable: true },
           filterValue4: { type: "string", nullable: true },
-          workflowState: { type: "object", additionalProperties: true }
+          workflowState: {
+            type: "object",
+            additionalProperties: {
+              type: "object",
+              properties: {
+                state: { type: "string", enum: ["assigned", "running", "finished", "error", "retry", "skipped", "waiting"] },
+                updateDate: { type: "integer" },
+                retryAfterSeconds: { type: "integer", minimum: 0 },
+                payload: {},
+                conditionResult: { type: "string" }
+              }
+            }
+          }
         }
       }
     }
@@ -383,11 +398,11 @@ const openapiSpec = {
       parameters: [
         pathParameter("workflowId", { type: "integer" }),
         pathParameter("taskName", { type: "string" }),
-        pathParameter("state", { type: "string", enum: ["running", "finished", "error", "retry", "skipped"] })
+        pathParameter("state", { type: "string", enum: ["running", "finished", "error", "retry", "skipped", "waiting"] })
       ],
       patch: {
         summary: "Update a task",
-        description: "Task states are running, finished, error, retry, or skipped. conditionResult is an optional string stored on the task. Retry is allowed from error and reactivates the workflow; running is allowed from assigned, retry, or running; skipped is set for unselected decision branches.",
+        description: "Task states are running, finished, error, retry, skipped, or waiting. conditionResult is an optional string stored on the task. Retry is allowed from error and reactivates the workflow; running is allowed from assigned, retry, running, or an expired waiting period; skipped is set for unselected decision branches. Waiting is set from running with retryAfterSeconds, updates the task timestamp, and can be resumed once that interval has elapsed.",
         requestBody: {
           description: "Optionally update the task payload, decision result, and workflow filter values with the state.",
           content: {
@@ -397,6 +412,7 @@ const openapiSpec = {
                 properties: {
                   payload: { description: "Optional arbitrary JSON task payload; if omitted, the current payload is preserved." },
                   conditionResult: { type: "string", description: "Decision result matching an outgoing Mermaid edge label." },
+                  retryAfterSeconds: { type: "integer", minimum: 0, description: "Required when setting state to waiting; the worker retries after this many seconds from the task updateDate." },
                   filterValue1: { type: "string", nullable: true, maxLength: 255, description: "Optional workflow filter value; null clears it." },
                   filterValue2: { type: "string", nullable: true, maxLength: 255, description: "Optional workflow filter value; null clears it." },
                   filterValue3: { type: "string", nullable: true, maxLength: 255, description: "Optional workflow filter value; null clears it." },
@@ -714,27 +730,43 @@ app.patch("/workflow/tasks/:workflowId/:taskName/:state", async (req, res, next)
       return res.status(404).json({ error: "workflow not found" });
     }
     const [taskRows] = await connection.execute(
-      "SELECT state, payload FROM workflow_tasks WHERE workflow_id = ? AND task_name = ? FOR UPDATE",
+      "SELECT state, update_date, retry_after_seconds, payload FROM workflow_tasks WHERE workflow_id = ? AND task_name = ? FOR UPDATE",
       [req.params.workflowId, req.params.taskName]
     );
     if (!taskRows.length) {
       await connection.rollback();
       return res.status(404).json({ error: "task not found" });
     }
-    if (!["running", "finished", "error", "retry", "skipped"].includes(req.params.state)) {
+    const state = req.params.state;
+    if (!["running", "finished", "error", "retry", "skipped", "waiting"].includes(state)) {
       await connection.rollback();
       return res.status(428).json({ error: "invalid task state" });
     }
+    const body = req.body || {};
+    const hasRetryAfterSeconds = Object.prototype.hasOwnProperty.call(body, "retryAfterSeconds");
+    if ((state === "waiting" &&
+         (!Number.isSafeInteger(body.retryAfterSeconds) || body.retryAfterSeconds < 0)) ||
+        (state !== "waiting" && hasRetryAfterSeconds)) {
+      await connection.rollback();
+      return res.status(422).json({ error: "retryAfterSeconds must be a non-negative integer and is only accepted for waiting" });
+    }
+
     const current = taskRows[0].state;
-    if ((req.params.state === "running" && !["assigned", "running", "retry"].includes(current)) ||
-        (req.params.state === "retry" && !["error", "retry"].includes(current)) ||
-        (req.params.state === "skipped" && !["assigned", "retry", "skipped"].includes(current)) ||
-        (["finished", "error"].includes(req.params.state) && !["running", req.params.state].includes(current))) {
+    const timestamp = nowSeconds();
+    const waitingPeriodPassed = current === "waiting" &&
+      taskRows[0].retry_after_seconds !== null &&
+      Number.isSafeInteger(Number(taskRows[0].retry_after_seconds)) &&
+      timestamp - Number(taskRows[0].update_date) >= Number(taskRows[0].retry_after_seconds);
+    if ((state === "running" && !["assigned", "running", "retry"].includes(current) &&
+         !(current === "waiting" && waitingPeriodPassed)) ||
+        (state === "waiting" && current !== "running") ||
+        (state === "retry" && !["error", "retry"].includes(current)) ||
+        (state === "skipped" && !["assigned", "retry", "skipped"].includes(current)) ||
+        (["finished", "error"].includes(state) && !["running", state].includes(current))) {
       await connection.rollback();
       return res.status(422).json({ error: "task state prerequisite failed" });
     }
 
-    const body = req.body || {};
     if (Object.prototype.hasOwnProperty.call(body, "conditionResult") &&
         typeof body.conditionResult !== "string") {
       await connection.rollback();
@@ -752,15 +784,15 @@ app.patch("/workflow/tasks/:workflowId/:taskName/:state", async (req, res, next)
       return res.status(422).json({ error: "filterValue1 through filterValue4 must be strings of at most 255 characters or null" });
     }
 
-    const timestamp = nowSeconds();
     const payload = Object.prototype.hasOwnProperty.call(body, "payload")
       ? body.payload
       : parsePayload(taskRows[0].payload);
     await connection.execute(
-      "UPDATE workflow_tasks SET state = ?, update_date = ?, payload = ?, condition_result = ? WHERE workflow_id = ? AND task_name = ?",
+      "UPDATE workflow_tasks SET state = ?, update_date = ?, retry_after_seconds = ?, payload = ?, condition_result = ? WHERE workflow_id = ? AND task_name = ?",
       [
-        req.params.state,
+        state,
         timestamp,
+        state === "waiting" ? body.retryAfterSeconds : null,
         JSON.stringify(payload),
         body.conditionResult ?? null,
         req.params.workflowId,

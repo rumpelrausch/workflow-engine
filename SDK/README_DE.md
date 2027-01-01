@@ -38,7 +38,7 @@ Der Parser unterstützt derzeit die Richtungsangaben `flowchart` und `graph`, g�
 | `run(maxLoops)` | asynchron; akzeptiert optionale nicht-negative Ganzzahl | blockierend; akzeptiert `?int $maxLoops = null` | Startet Abfrage und Ausführung der Workflows. `maxLoops` begrenzt die Task-Methodenaufrufe dieses Aufrufs; ohne Angabe läuft die Abfrage unbegrenzt. |
 | `stop()` | direkt | direkt | Fordert an, die Abfrageschleife nach dem aktuellen Vorgang zu beenden. |
 
-Initialisierung und Zuweisung geben die Worker-Instanz zurück und können verkettet werden. Node.js exportiert `WorkflowApiError` mit einer `status`-Eigenschaft; PHP stellt `WorkflowApiException` mit `statusCode` bereit.
+Initialisierung und Zuweisung geben die Worker-Instanz zurück und können verkettet werden. Node.js exportiert `WorkflowApiError` mit einer `status`-Eigenschaft und `MustRetryError`; PHP stellt `WorkflowApiException` mit `statusCode` und `MustRetryException` bereit.
 Da `initializeFromApi()` eine HTTP-Anfrage ausführt, muss das Promise abgewartet werden, bevor `assignMethod()` aufgerufen wird.
 
 ## Signatur des Task-Callbacks
@@ -65,11 +65,17 @@ type WorkflowState = {
   filterValue3?: string | null;
   filterValue4?: string | null;
   payload: Record<string, unknown>;
-  taskStates: Record<string, Record<string, unknown>>;
+  taskStates: Record<string, {
+    state: "assigned" | "running" | "finished" | "error" | "retry" | "skipped" | "waiting";
+    updateDate: number;
+    retryAfterSeconds?: number;
+    payload: Record<string, unknown>;
+    conditionResult?: string;
+  }>;
 };
 ```
 
-Die Eigenschaft `taskStates` ordnet Task-IDs ihren Snapshots zu. Jeder Task-Eintrag enthält `state`, `updateDate` und `payload`; bei Entscheidungstasks kann außerdem `conditionResult` vorhanden sein.
+Die Eigenschaft `taskStates` ordnet Task-IDs ihren Snapshots zu. Wartende Einträge enthalten außerdem `retryAfterSeconds`; bei Entscheidungstasks kann `conditionResult` vorhanden sein.
 
 `maxRunningSeconds` ist in Node.js standardmäßig 600 Sekunden und in PHP 8 60 Sekunden; der Wert kann pro Task überschrieben werden. Das SDK vergleicht während der Abfrage und nach Rückkehr des Callbacks die aktuelle Zeit mit dem gespeicherten `updateDate` des Tasks. Bei Überschreitung wird der Status `error` mit `{"errorMessage":"Task exceeded max. run time (<limit> seconds)."}` gespeichert. Es wird kein Timer verwendet; ein laufender Callback wird daher nicht unterbrochen.
 
@@ -88,6 +94,18 @@ Der Callback muss eine JSON-Zeichenkette mit einem Objekt dieser Form zurückgeb
 ```
 
 `conditionResult` ist eine Eigenschaft des Ergebnisses auf oberster Ebene und gehört nicht in `payload`. Bei einem erfolgreichen Entscheidungstask ist die Zeichenkette erforderlich und muss exakt einer ausgehenden Kantenbeschriftung entsprechen; unbeschriftete ausgehende Kanten bleiben aktiv. Tasks nicht ausgewählter Zweige werden als `skipped` gespeichert. Filterwerte werden in der Workflow-Instanz persistiert und dürfen höchstens 255 Zeichen lang sein. Eine ausgelöste Ausnahme oder ein ungültiges Ergebnis wird als Task mit Status `error` und einer `errorMessage` in der Payload gespeichert. Auch die explizite Rückgabe von `"error"` markiert den Workflow als fehlerhaft.
+
+Mit `MustRetryError` in Node.js oder `MustRetryException` in PHP 8 kann ein Task ohne Fehlerstatus zurückgestellt werden:
+
+```js
+throw new MustRetryError(30);
+```
+
+```php
+throw new MustRetryException(30);
+```
+
+Das ganzzahlige Argument ist `retryAfterSeconds`. Das SDK setzt den Task auf `waiting` und aktualisiert sein persistiertes `updateDate`. Der Callback wird erst erneut aufgerufen, wenn `now - updateDate >= retryAfterSeconds` gilt.
 
 ## Node.js
 
@@ -159,4 +177,4 @@ Führe die PHP-SDK-Tests vom Repository-Hauptverzeichnis aus. Sie verwenden eine
 
 ## Ablauf eines Worker-Zyklus
 
-Worker fragen bis zu 100 Workflow-Listeneinträge für den konfigurierten `typeName` und `typeVersion` ab, beschränkt auf Instanzen mit Status `idle` oder `running`, wobei laufende Workflows Vorrang haben. Sie erstellen nur Tasks, deren Graph-Voraussetzungen erfüllt sind, verwenden den Task-Erstellungsendpunkt zur Koordination konkurrierender Worker, setzen Tasks auf `running`, rufen die zugewiesene Methode auf und speichern deren Status und Payload. Tasks mit Status `retry` werden erneut ausgeführt, sobald sie im Graph ausführbar sind; wird ein fehlerhafter Task auf `retry` gesetzt, wird der Workflow reaktiviert. Das SDK setzt Workflow-Instanzen bei Bedarf auf `running`, `finished` oder `error`.
+Worker fragen bis zu 100 Workflow-Listeneinträge für den konfigurierten `typeName` und `typeVersion` ab, beschränkt auf Instanzen mit Status `idle` oder `running`, wobei laufende Workflows Vorrang haben. Sie erstellen nur Tasks, deren Graph-Voraussetzungen erfüllt sind, verwenden den Task-Erstellungsendpunkt zur Koordination konkurrierender Worker, setzen Tasks auf `running`, rufen die zugewiesene Methode auf und speichern deren Status und Payload. Tasks mit Status `retry` werden erneut ausgeführt, sobald sie im Graph ausführbar sind; wartende Tasks erst nach Ablauf ihres persistierten Retry-Intervalls. Wird ein fehlerhafter Task auf `retry` gesetzt, wird der Workflow reaktiviert. Das SDK setzt Workflow-Instanzen bei Bedarf auf `running`, `finished` oder `error`.

@@ -60,6 +60,13 @@ if ($path === '/__stale' && $method === 'POST') {
     writeWorkflow($workflow);
     respond(200, $workflow);
 }
+if ($path === '/__ageWaiting' && $method === 'POST') {
+    $workflow = readWorkflow();
+    $workflow->workflowState->choose->updateDate =
+        time() - $workflow->workflowState->choose->retryAfterSeconds;
+    writeWorkflow($workflow);
+    respond(200, $workflow);
+}
 if ($path === '/__state' && $method === 'GET') {
     respond(200, readWorkflow());
 }
@@ -126,10 +133,20 @@ if (
             respond(404, ['error' => 'task not found']);
         }
         $task = $workflow->workflowState->{$taskId};
+        $body = json_decode(file_get_contents('php://input'), false, 512, JSON_THROW_ON_ERROR);
+        if ($state === 'running' &&
+            ($task->state ?? null) === 'waiting' &&
+            time() - $task->updateDate < $task->retryAfterSeconds) {
+            respond(422, ['error' => 'retry interval has not elapsed']);
+        }
         $task->state = $state;
         $task->updateDate = time();
+        if ($state === 'waiting') {
+            $task->retryAfterSeconds = $body->retryAfterSeconds;
+        } elseif (property_exists($task, 'retryAfterSeconds')) {
+            unset($task->retryAfterSeconds);
+        }
         if (in_array($state, ['finished', 'error'], true)) {
-            $body = json_decode(file_get_contents('php://input'), false, 512, JSON_THROW_ON_ERROR);
             $task->payload = $body->payload ?? (object)[];
             if (property_exists($body, 'conditionResult')) {
                 $task->conditionResult = $body->conditionResult;

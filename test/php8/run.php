@@ -60,6 +60,11 @@ expectException(
     static fn() => new WorkflowWorker('http://fake-api', ''),
     'Empty token is rejected'
 );
+expectException(
+    InvalidArgumentException::class,
+    static fn() => new MustRetryException(-1),
+    'Negative retryAfterSeconds is rejected'
+);
 
 $worker = (new WorkflowWorker($apiUrl, 'php-sdk-test-token', 1))
     ->initializeFromApi('sample', 1);
@@ -148,6 +153,35 @@ expectException(
     InvalidArgumentException::class,
     static fn() => (new WorkflowWorker($apiUrl, 'php-sdk-test-token'))->initializeFromApi('bad', 1),
     'Invalid flowchart is rejected during initialization'
+);
+
+requestTestApi("$apiUrl/__reset", 'POST');
+$retryAttempts = 0;
+$retryWorker = (new WorkflowWorker($apiUrl, 'php-sdk-test-token', 1))
+    ->initializeFromApi('sample', 1);
+$retryWorker->assignMethod('choose', static function () use (&$retryAttempts): string {
+    $retryAttempts++;
+    if ($retryAttempts === 1) {
+        throw new MustRetryException(3);
+    }
+    return json_encode(['state' => 'finished', 'payload' => ['retried' => true]], JSON_THROW_ON_ERROR);
+});
+$retryWorker->assignMethod('yesTask', static fn(): string => '{}');
+$retryWorker->assignMethod('noTask', static fn(): string => '{}');
+$retryWorker->assignMethod('finish', static fn(): string => '{}');
+$retryWorker->run(1);
+$workflow = requestTestApi("$apiUrl/__state");
+check($workflow->workflowState->choose->state === 'waiting', 'MustRetryException sets task state to waiting');
+check($workflow->workflowState->choose->retryAfterSeconds === 3, 'Retry interval is persisted on the waiting task');
+check($workflow->state === 'running', 'Waiting task does not fail the workflow');
+check(!$runCycle->invoke($retryWorker), 'Waiting task is not called before its interval expires');
+check($retryAttempts === 1, 'Waiting task callback remains deferred');
+requestTestApi("$apiUrl/__ageWaiting", 'POST');
+check($runCycle->invoke($retryWorker), 'Waiting task is picked up after its interval');
+check($retryAttempts === 2, 'Waiting task callback is called after its interval');
+check(
+    requestTestApi("$apiUrl/__state")->workflowState->choose->state === 'finished',
+    'Retried task can finish normally'
 );
 
 echo "PHP SDK tests passed\n";

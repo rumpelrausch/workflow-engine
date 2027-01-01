@@ -121,9 +121,11 @@ Content-Type: application/json
 {"payload":{"workerResult":"complete"}}
 ```
 
-The body may also include a string `conditionResult` and any of `filterValue1` through `filterValue4` (string or `null`). The condition result is returned on the task entry in `workflowState`; workflow filter values are updated atomically with the task state and payload.
+The body may also include a string `conditionResult`, any of `filterValue1` through `filterValue4` (string or `null`), and `retryAfterSeconds` when setting the state to `waiting`. The condition result is returned on the task entry in `workflowState`; workflow filter values are updated atomically with the task state and payload.
 
-Only `running`, `finished`, `error`, `retry`, and `skipped` are accepted. `running` is allowed from `assigned`, `retry`, or `running`. `finished` is allowed from `running` or `finished`; `error` is allowed from `running` or `error`; `retry` is allowed from `error` or `retry`. `skipped` is used by SDKs for tasks excluded by a decision branch. Setting a task to `retry` reactivates its workflow, and workers re-run the task once its predecessors are finished. Invalid prerequisites or filter values return 422. An invalid state returns 428, while unknown workflows or tasks return 404.
+Only `running`, `finished`, `error`, `retry`, `skipped`, and `waiting` are accepted. `running` is allowed from `assigned`, `retry`, or `running`, and from `waiting` once the wait interval has elapsed. `waiting` is allowed from `running`, requires a non-negative integer `retryAfterSeconds`, and updates the task timestamp. `finished` is allowed from `running` or `finished`; `error` is allowed from `running` or `error`; `retry` is allowed from `error` or `retry`. `skipped` is used by SDKs for tasks excluded by a decision branch. Setting a task to `retry` reactivates its workflow, and workers re-run the task once its predecessors are finished. Invalid prerequisites or filter values return 422. An invalid state returns 428, while unknown workflows or tasks return 404.
+
+Tasks in `waiting` remain part of a running workflow. SDK workers re-invoke them only when `now - updateDate >= retryAfterSeconds`; setting `waiting` itself does not fail the task or workflow.
 
 Mermaid diamond nodes (for example, `check{Check}`) are decision tasks. Their task method must return a string `conditionResult`; it is persisted at `workflowState[taskName].conditionResult`. Labeled outgoing edges such as `check -->|approved| accept` are selected when their label exactly matches the result. Unselected tasks are recorded with state `skipped`, and downstream tasks become eligible when all active predecessors finish.
 
