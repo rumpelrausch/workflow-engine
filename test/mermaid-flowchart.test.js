@@ -164,10 +164,25 @@ test("workflow task nodes toggle ordered state and payload details", () => {
   assert.doesNotMatch(html, /class idleTask workflowTaskInteractive/);
   assert.match(html, /diagram\.querySelectorAll\("g\.node"\)/);
   assert.match(html, /node\.addEventListener\("click", toggleDetails\)/);
-  assert.match(html, /if \(openNode === node\)/);
+  assert.match(html, /if \(openDetailsKey === key\)/);
   assert.match(html, /stateLine\.textContent = `State: \$\{isEndNode \? workflowOverallState : taskState\.state\}`/);
   assert.match(html, /errorLine\.textContent = `Error: \$\{String\(payload\.errorMessage\)\}`/);
   assert.match(html, /payloadLine\.textContent = "Payload:"/);
+  assert.match(html, /new EventSource\(`\/events\/workflow\/\$\{encodeURIComponent\(workflowId\)\}`\)/);
+  assert.match(html, /workflowId !== null && workflowOverallState !== "finished"/);
+  assert.match(html, /source\.addEventListener\("workflow", event =>/);
+  assert.match(html, /const updatedTaskStates = updatedWorkflow\.workflowState \|\| \{\}/);
+  assert.match(html, /const updatedPayload = Object\.prototype\.hasOwnProperty\.call\(updatedWorkflow, "payload"\)/);
+  assert.match(html, /workflowTaskStates = updatedTaskStates/);
+  assert.match(html, /workflowPayload = updatedPayload/);
+  assert.match(html, /function getVisualState\(taskStates, overallState, payload\)/);
+  assert.match(html, /map\(\(\[taskId, taskState\]\) => \[taskId, taskState\?\.state, taskState\?\.payload\]\)/);
+  assert.match(html, /if \(updatedVisualState === renderedVisualState\) return/);
+  assert.match(html, /if \(updatedWorkflow\.state === "finished"\) source\.close\(\)/);
+  assert.match(html, /await renderDiagram\(\)/);
+  assert.match(html, /diagram\.removeAttribute\("data-processed"\)/);
+  assert.match(html, /window\.scrollTo\(scrollX, scrollY\)/);
+  assert.match(html, /if \(openDetailsKey !== null\)/);
   assert.ok(
     html.indexOf("stateLine.textContent") < html.indexOf("errorLine.textContent") &&
     html.indexOf("errorLine.textContent") < html.indexOf('payloadLine.textContent = "Payload:"')
@@ -259,7 +274,7 @@ flowchart TD
   start --> END`, {}, 42, "running");
 
   assert.match(html, /const workflowId = 42;/);
-  assert.match(html, /const workflowOverallState = "running";/);
+  assert.match(html, /let workflowOverallState = "running";/);
   assert.match(html, /id="workflow-title"/);
   assert.match(html, /id="workflow-id"/);
   assert.match(html, /id="workflow-state"/);

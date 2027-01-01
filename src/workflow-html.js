@@ -38,6 +38,7 @@ function renderWorkflowHtml(
     "classDef workflowTaskStatusSkipped fill:#f1f3f4,stroke:#80868b,stroke-width:2px,stroke-dasharray: 5 5",
     ...taskClasses
   ].join("\n");
+  const serializedBaseDefinition = serializeForScript(definition);
   const serializedDefinition = serializeForScript(renderedDefinition);
   const serializedWorkflowState = serializeForScript(workflowState);
   const serializedWorkflowPayload = serializeForScript(workflowPayload);
@@ -68,16 +69,52 @@ function renderWorkflowHtml(
   <script type="module">
     import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
     mermaid.initialize({ startOnLoad: false, securityLevel: "strict" });
-    const definition = ${serializedDefinition};
-    const workflowTaskStates = ${serializedWorkflowState};
-    const workflowPayload = ${serializedWorkflowPayload};
+    let definition = ${serializedDefinition};
+    const baseDefinition = ${serializedBaseDefinition};
+    let workflowTaskStates = ${serializedWorkflowState};
+    let workflowPayload = ${serializedWorkflowPayload};
     const workflowId = ${serializedWorkflowId};
-    const workflowOverallState = ${serializedWorkflowOverallState};
+    let workflowOverallState = ${serializedWorkflowOverallState};
+    function getVisualState(taskStates, overallState, payload) {
+      const tasks = Object.entries(taskStates)
+        .sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0)
+        .map(([taskId, taskState]) => [taskId, taskState?.state, taskState?.payload]);
+      return JSON.stringify({ tasks, overallState, payload });
+    }
+    let renderedVisualState = getVisualState(workflowTaskStates, workflowOverallState, workflowPayload);
     const frontmatterMatch = definition.match(/^---\\s*\\r?\\n([\\s\\S]*?)\\r?\\n---(?:\\r?\\n|$)/);
     const frontmatter = frontmatterMatch?.[1];
     const title = frontmatter?.match(/^title:\\s*(.*?)\\s*$/m)?.[1] || "";
     document.title = title.replace(/^(['"])(.*)\\1$/, "$2");
-    if (workflowId !== null) {
+    function buildDefinition() {
+      const taskClasses = [];
+      for (const [taskId, taskState] of Object.entries(workflowTaskStates)) {
+        if (!/^[A-Za-z0-9_][A-Za-z0-9_-]*$/.test(taskId) || taskId === "END") continue;
+        if (taskState.state !== "idle") {
+          taskClasses.push(\`class \${taskId} workflowTaskInteractive\`);
+          taskClasses.push(\`class \${taskId} workflowTaskId_\${taskId}\`);
+        }
+        if (taskState.state === "finished") taskClasses.push(\`class \${taskId} workflowTaskStatusFinished\`);
+        if (taskState.state === "error") taskClasses.push(\`class \${taskId} workflowTaskStatusError\`);
+        if (taskState.state === "running") taskClasses.push(\`class \${taskId} workflowTaskStatusRunning\`);
+        if (taskState.state === "waiting") taskClasses.push(\`class \${taskId} workflowTaskStatusWaiting\`);
+        if (taskState.state === "skipped") taskClasses.push(\`class \${taskId} workflowTaskStatusSkipped\`);
+      }
+      if (workflowId !== null) taskClasses.push("class END workflowTaskInteractiveEnd");
+      if (workflowOverallState === "finished") taskClasses.push("class END workflowTaskStatusFinished");
+      if (workflowOverallState === "error") taskClasses.push("class END workflowTaskStatusError");
+      return [
+        baseDefinition,
+        "classDef workflowTaskStatusFinished fill:#e6f4ea,stroke:#188038,stroke-width:2px",
+        "classDef workflowTaskStatusError fill:#fce8e6,stroke:#b3261e,stroke-width:2px",
+        "classDef workflowTaskStatusRunning fill:#e8f0fe,stroke:#1a73e8,stroke-width:2px",
+        "classDef workflowTaskStatusWaiting fill:#e8f0fe,stroke:#1a73e8,stroke-width:2px",
+        "classDef workflowTaskStatusSkipped fill:#f1f3f4,stroke:#80868b,stroke-width:2px,stroke-dasharray: 5 5",
+        ...taskClasses
+      ].join("\\n");
+    }
+    function updateWorkflowMeta() {
+      if (workflowId === null) return;
       const titleElement = document.getElementById("workflow-title");
       titleElement.textContent = document.title;
       titleElement.hidden = !document.title;
@@ -89,11 +126,128 @@ function renderWorkflowHtml(
       document.getElementById("workflow-meta").hidden = false;
     }
     const diagram = document.getElementById("diagram");
-    diagram.textContent = workflowId !== null && frontmatterMatch
-      ? definition.slice(frontmatterMatch[0].length)
-      : definition;
-    try {
+    let openDetailsKey = null;
+    let openDetailsNode = null;
+    const detailsPanel = workflowId === null ? null : document.createElement("section");
+    if (detailsPanel) {
+      detailsPanel.className = "workflow-task-details";
+      detailsPanel.setAttribute("role", "status");
+      detailsPanel.hidden = true;
+      document.body.append(detailsPanel);
+    }
+    function showDetails(node, taskId, isEndNode) {
+      if (!detailsPanel) return;
+      detailsPanel.replaceChildren();
+      const taskState = workflowTaskStates[taskId];
+      const stateLine = document.createElement("div");
+      stateLine.textContent = \`State: \${isEndNode ? workflowOverallState : taskState.state}\`;
+      detailsPanel.append(stateLine);
+      if (isEndNode) {
+        const payloadLine = document.createElement("div");
+        payloadLine.textContent = "Workflow payload:";
+        detailsPanel.append(payloadLine);
+        const payloadText = document.createElement("pre");
+        payloadText.textContent = JSON.stringify(workflowPayload, null, 2);
+        detailsPanel.append(payloadText);
+      } else {
+        const payload = taskState.payload;
+        const hasErrorMessage = payload !== null && typeof payload === "object" &&
+          Object.prototype.hasOwnProperty.call(payload, "errorMessage");
+        if (hasErrorMessage) {
+          const errorLine = document.createElement("div");
+          errorLine.textContent = \`Error: \${String(payload.errorMessage)}\`;
+          detailsPanel.append(errorLine);
+        }
+        const restPayload = payload !== null && typeof payload === "object" && !Array.isArray(payload)
+          ? Object.fromEntries(Object.entries(payload).filter(([key]) => key !== "errorMessage"))
+          : payload;
+        const hasRestPayload = Array.isArray(restPayload)
+          ? restPayload.length > 0
+          : restPayload !== null && typeof restPayload === "object"
+            ? Object.keys(restPayload).length > 0
+            : restPayload !== undefined;
+        if (hasRestPayload) {
+          const payloadLine = document.createElement("div");
+          payloadLine.textContent = "Payload:";
+          detailsPanel.append(payloadLine);
+          const payloadText = document.createElement("pre");
+          payloadText.textContent = JSON.stringify(restPayload, null, 2);
+          detailsPanel.append(payloadText);
+        }
+      }
+      const bounds = node.getBoundingClientRect();
+      const panelWidth = Math.min(320, window.innerWidth - 16);
+      detailsPanel.style.width = \`\${panelWidth}px\`;
+      detailsPanel.style.left = \`\${Math.max(8, Math.min(bounds.right + 8, window.innerWidth - panelWidth - 8))}px\`;
+      detailsPanel.style.top = \`\${Math.max(8, Math.min(bounds.top, window.innerHeight - 160))}px\`;
+      detailsPanel.hidden = false;
+      node.setAttribute("aria-expanded", "true");
+    }
+    function attachDetails() {
+      if (!detailsPanel) return;
+      const nodes = new Map();
+      for (const node of diagram.querySelectorAll("g.node")) {
+        const taskIdClass = Array.from(node.classList)
+          .find(className => className.startsWith("workflowTaskId_"));
+        const taskId = taskIdClass?.slice("workflowTaskId_".length) ??
+          node.id.match(/^flowchart-(.*)-\\\\d+$/)?.[1];
+        const isEndNode = node.classList.contains("workflowTaskInteractiveEnd") || taskId === "END";
+        const taskState = taskId ? workflowTaskStates[taskId] : null;
+        if (!isEndNode && (!taskState || taskState.state === "idle")) continue;
+        const key = isEndNode ? "END" : taskId;
+        nodes.set(key, node);
+        node.style.cursor = "pointer";
+        node.setAttribute("tabindex", "0");
+        node.setAttribute("role", "button");
+        node.setAttribute("aria-expanded", "false");
+        node.setAttribute("aria-label", isEndNode
+          ? \`END node, workflow state \${workflowOverallState}. Toggle details.\`
+          : \`Task \${taskId}, state \${taskState.state}. Toggle details.\`);
+        const toggleDetails = () => {
+          if (openDetailsKey === key) {
+            detailsPanel.hidden = true;
+            detailsPanel.replaceChildren();
+            node.setAttribute("aria-expanded", "false");
+            openDetailsKey = null;
+            openDetailsNode = null;
+            return;
+          }
+          if (openDetailsNode) openDetailsNode.setAttribute("aria-expanded", "false");
+          openDetailsKey = key;
+          openDetailsNode = node;
+          showDetails(node, key, isEndNode);
+        };
+        node.addEventListener("click", toggleDetails);
+        node.addEventListener("keydown", event => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            toggleDetails();
+          }
+        });
+      }
+      openDetailsNode = null;
+      if (openDetailsKey !== null) {
+        const node = nodes.get(openDetailsKey);
+        if (node) {
+          openDetailsNode = node;
+          showDetails(node, openDetailsKey, openDetailsKey === "END");
+        } else {
+          detailsPanel.hidden = true;
+          openDetailsKey = null;
+        }
+      }
+    }
+    async function renderDiagram() {
+      const scrollX = window.scrollX;
+      const scrollY = window.scrollY;
+      definition = buildDefinition();
+      diagram.textContent = workflowId !== null && frontmatterMatch
+        ? definition.slice(frontmatterMatch[0].length)
+        : definition;
+      diagram.removeAttribute("data-processed");
+      try {
       await mermaid.run({ nodes: [diagram] });
+      document.getElementById("render-error").textContent = "";
       for (const node of diagram.querySelectorAll("g.workflowTaskStatusFinished, g.workflowTaskStatusError, g.workflowTaskStatusRunning, g.workflowTaskStatusWaiting, g.workflowTaskStatusSkipped")) {
         const state = node.classList.contains("workflowTaskStatusFinished")
           ? "finished"
@@ -213,94 +367,47 @@ function renderWorkflowHtml(
         badge.append(title);
         node.append(badge);
       }
-      if (workflowId !== null) {
-        const details = document.createElement("section");
-        details.className = "workflow-task-details";
-        details.setAttribute("role", "status");
-        details.hidden = true;
-        document.body.append(details);
-        let openNode = null;
-        for (const node of diagram.querySelectorAll("g.node")) {
-          const taskIdClass = Array.from(node.classList)
-            .find(className => className.startsWith("workflowTaskId_"));
-          const taskId = taskIdClass?.slice("workflowTaskId_".length) ??
-            node.id.match(/^flowchart-(.*)-\\d+$/)?.[1];
-          const isEndNode = node.classList.contains("workflowTaskInteractiveEnd") || taskId === "END";
-          const taskState = taskId ? workflowTaskStates[taskId] : null;
-          if (!isEndNode && (!taskState || taskState.state === "idle")) continue;
-          node.style.cursor = "pointer";
-          node.setAttribute("tabindex", "0");
-          node.setAttribute("role", "button");
-          node.setAttribute("aria-expanded", "false");
-          node.setAttribute("aria-label", isEndNode
-            ? \`END node, workflow state \${workflowOverallState}. Toggle details.\`
-            : \`Task \${taskId}, state \${taskState.state}. Toggle details.\`);
-          const toggleDetails = () => {
-            if (openNode === node) {
-              details.hidden = true;
-              details.replaceChildren();
-              node.setAttribute("aria-expanded", "false");
-              openNode = null;
-              return;
-            }
-            if (openNode) openNode.setAttribute("aria-expanded", "false");
-            openNode = node;
-            node.setAttribute("aria-expanded", "true");
-            details.replaceChildren();
-            const stateLine = document.createElement("div");
-            stateLine.textContent = \`State: \${isEndNode ? workflowOverallState : taskState.state}\`;
-            details.append(stateLine);
-            if (isEndNode) {
-              const payloadLine = document.createElement("div");
-              payloadLine.textContent = "Workflow payload:";
-              details.append(payloadLine);
-              const payloadText = document.createElement("pre");
-              payloadText.textContent = JSON.stringify(workflowPayload, null, 2);
-              details.append(payloadText);
-            } else {
-              const payload = taskState.payload;
-              const hasErrorMessage = payload !== null && typeof payload === "object" &&
-                Object.prototype.hasOwnProperty.call(payload, "errorMessage");
-              if (hasErrorMessage) {
-                const errorLine = document.createElement("div");
-                errorLine.textContent = \`Error: \${String(payload.errorMessage)}\`;
-                details.append(errorLine);
-              }
-              const restPayload = payload !== null && typeof payload === "object" && !Array.isArray(payload)
-                ? Object.fromEntries(Object.entries(payload).filter(([key]) => key !== "errorMessage"))
-                : payload;
-              const hasRestPayload = Array.isArray(restPayload)
-                ? restPayload.length > 0
-                : restPayload !== null && typeof restPayload === "object"
-                  ? Object.keys(restPayload).length > 0
-                  : restPayload !== undefined;
-              if (hasRestPayload) {
-                const payloadLine = document.createElement("div");
-                payloadLine.textContent = "Payload:";
-                details.append(payloadLine);
-                const payloadText = document.createElement("pre");
-                payloadText.textContent = JSON.stringify(restPayload, null, 2);
-                details.append(payloadText);
-              }
-            }
-            const bounds = node.getBoundingClientRect();
-            const panelWidth = Math.min(320, window.innerWidth - 16);
-            details.style.width = \`\${panelWidth}px\`;
-            details.style.left = \`\${Math.max(8, Math.min(bounds.right + 8, window.innerWidth - panelWidth - 8))}px\`;
-            details.style.top = \`\${Math.max(8, Math.min(bounds.top, window.innerHeight - 160))}px\`;
-            details.hidden = false;
-          };
-          node.addEventListener("click", toggleDetails);
-          node.addEventListener("keydown", event => {
-            if (event.key === "Enter" || event.key === " ") {
-              event.preventDefault();
-              toggleDetails();
-            }
-          });
-        }
-      }
+      window.scrollTo(scrollX, scrollY);
+      await new Promise(resolve => requestAnimationFrame(resolve));
+      window.scrollTo(scrollX, scrollY);
+      attachDetails();
     } catch (error) {
       document.getElementById("render-error").textContent = String(error);
+    }
+    }
+    updateWorkflowMeta();
+    await renderDiagram();
+    if (workflowId !== null && workflowOverallState !== "finished") {
+      const source = new EventSource(\`/events/workflow/\${encodeURIComponent(workflowId)}\`);
+      let updateQueue = Promise.resolve();
+      source.addEventListener("workflow", event => {
+        let updatedWorkflow;
+        try {
+          updatedWorkflow = JSON.parse(event.data);
+        } catch (error) {
+          document.getElementById("render-error").textContent = String(error);
+          return;
+        }
+        if (!updatedWorkflow || String(updatedWorkflow.id) !== String(workflowId)) return;
+        if (updatedWorkflow.state === "finished") source.close();
+        updateQueue = updateQueue.then(async () => {
+          const updatedTaskStates = updatedWorkflow.workflowState || {};
+          const updatedPayload = Object.prototype.hasOwnProperty.call(updatedWorkflow, "payload")
+            ? updatedWorkflow.payload
+            : {};
+          const updatedOverallState = updatedWorkflow.state;
+          const updatedVisualState = getVisualState(updatedTaskStates, updatedOverallState, updatedPayload);
+          workflowTaskStates = updatedTaskStates;
+          workflowPayload = updatedPayload;
+          workflowOverallState = updatedOverallState;
+          if (updatedVisualState === renderedVisualState) return;
+          renderedVisualState = updatedVisualState;
+          updateWorkflowMeta();
+          await renderDiagram();
+        }).catch(error => {
+          document.getElementById("render-error").textContent = String(error);
+        });
+      });
     }
   </script>
 </head>
