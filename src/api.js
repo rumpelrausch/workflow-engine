@@ -34,11 +34,11 @@ app.use((req, res, next) => {
   if (req.method === "GET" && req.path === "/workflowDefinitionEditor") {
     return next();
   }
-  if (req.method === "GET" && [
-    "/workflowDefinitionEditor.css",
-    "/workflowDefinitionEditor.js",
-    "/workflowDefinitionEditor/definitions"
-  ].includes(req.path)) {
+  if (req.method === "GET" && req.path === "/workflowDefinitionEditor/definitions") {
+    return next();
+  }
+  if ((req.method === "GET" || req.method === "HEAD") &&
+      req.path.startsWith("/workflowEditor/")) {
     return next();
   }
   if ((req.method === "GET" || req.method === "HEAD") &&
@@ -65,6 +65,10 @@ app.use((req, res, next) => {
 
 app.use("/vendor/mermaid", express.static(
   path.join(__dirname, "../node_modules/mermaid/dist"),
+  { fallthrough: false, maxAge: "1d" }
+));
+app.use("/workflowEditor", express.static(
+  path.join(__dirname, "../public/workflowEditor"),
   { fallthrough: false, maxAge: "1d" }
 ));
 
@@ -528,19 +532,7 @@ app.get("/docs/api", (req, res) => {
 
 app.get("/workflowDefinitionEditor", (req, res, next) => {
   try {
-    res.type("html").send(fs.readFileSync(path.join(__dirname, "workflow-definition-editor.html"), "utf8"));
-  } catch (error) { next(error); }
-});
-
-app.get("/workflowDefinitionEditor.css", (req, res, next) => {
-  try {
-    res.type("css").send(fs.readFileSync(path.join(__dirname, "workflow-definition-editor.css"), "utf8"));
-  } catch (error) { next(error); }
-});
-
-app.get("/workflowDefinitionEditor.js", (req, res, next) => {
-  try {
-    res.type("application/javascript").send(fs.readFileSync(path.join(__dirname, "workflow-definition-editor-client.js"), "utf8"));
+    res.type("html").send(fs.readFileSync(path.join(__dirname, "../public/workflowEditor/index.html"), "utf8"));
   } catch (error) { next(error); }
 });
 

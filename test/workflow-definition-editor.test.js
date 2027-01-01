@@ -5,14 +5,14 @@ const {
   validateWorkflowDefinition
 } = require("../src/workflow-definition-editor");
 
-const html = fs.readFileSync("src/workflow-definition-editor.html", "utf8");
-const css = fs.readFileSync("src/workflow-definition-editor.css", "utf8");
-const client = fs.readFileSync("src/workflow-definition-editor-client.js", "utf8");
+const html = fs.readFileSync("public/workflowEditor/index.html", "utf8");
+const css = fs.readFileSync("public/workflowEditor/workflow-definition-editor.css", "utf8");
+const client = fs.readFileSync("public/workflowEditor/workflow-definition-editor.js", "utf8");
 
 test("serves the editor as a standalone HTML document linked to external CSS and JavaScript", () => {
   assert.match(html, /<title>Workflow definition editor<\/title>/);
-  assert.match(html, /href="\/workflowDefinitionEditor\.css"/);
-  assert.match(html, /src="\/workflowDefinitionEditor\.js"/);
+  assert.match(html, /href="\/workflowEditor\/workflow-definition-editor\.css"/);
+  assert.match(html, /src="\/workflowEditor\/workflow-definition-editor\.js"/);
   assert.doesNotMatch(html, /<style[\s>]/);
   assert.doesNotMatch(html, /<script(?![^>]*src=)/);
   assert.match(html, /id="workflow-list"/);
@@ -62,6 +62,7 @@ test("Mermaid browser runtime is installed locally for service hosting", () => {
   assert.ok(fs.existsSync("node_modules/mermaid/dist/mermaid.esm.min.mjs"));
   assert.ok(fs.existsSync("node_modules/mermaid/dist/chunks/mermaid.esm.min"));
   assert.match(fs.readFileSync("src/api.js", "utf8"), /app\.use\("\/vendor\/mermaid", express\.static/);
+  assert.match(fs.readFileSync("src/api.js", "utf8"), /app\.use\("\/workflowEditor", express\.static/);
 });
 
 test("the editor opens on a workflow list without selecting a default definition", () => {
