@@ -67,6 +67,7 @@ type WorkflowState = {
   payload: Record<string, unknown>;
   taskStates: Record<string, {
     state: "assigned" | "running" | "finished" | "error" | "retry" | "skipped" | "waiting";
+    createdAt: number;
     updateDate: number;
     retryAfterSeconds?: number;
     payload: Record<string, unknown>;
@@ -77,7 +78,7 @@ type WorkflowState = {
 
 The `taskStates` property maps task IDs to their snapshots. Waiting entries also include `retryAfterSeconds`; decision tasks may include `conditionResult`.
 
-`maxRunningSeconds` defaults to 600 seconds in Node.js and 60 seconds in PHP 8, and can be overridden per task. The SDK compares the current time with the task's persisted `updateDate` while polling and after the callback returns; if the limit is exceeded, it stores an `error` state with `{"errorMessage":"Task exceeded max. run time (<limit> seconds)."}`. No timer is used, so an in-progress callback is not interrupted.
+`maxRunningSeconds` defaults to 600 seconds in Node.js and 60 seconds in PHP 8, and can be overridden per task. The SDK compares the current time with the task's persisted `createdAt` while polling and after the callback returns; if the limit is exceeded, it stores an `error` state with `{"errorMessage":"Task exceeded max. run time (<limit> seconds)."}`. No timer is used, so an in-progress callback is not interrupted.
 
 The callback must return a JSON string representing an object with this shape:
 

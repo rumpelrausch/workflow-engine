@@ -260,6 +260,7 @@ test("worker creates, runs, and finishes an eligible task", async t => {
     if (path === "/workflow/tasks/7/first" && options.method === "POST") {
       workflow.workflowState.first = {
         state: "assigned",
+        createdAt: Math.floor(Date.now() / 1000),
         updateDate: Math.floor(Date.now() / 1000),
         payload: {}
       };
@@ -328,7 +329,7 @@ test("worker marks a running task that exceeds its assigned limit as an error", 
     typeVersion: 1,
     state: "running",
     workflowState: {
-      first: { state: "running", updateDate: 100, payload: {} }
+      first: { state: "running", createdAt: 100, updateDate: 160, payload: {} }
     }
   };
   const calls = [];
@@ -392,7 +393,7 @@ test("worker checks the override after a task method returns", async t => {
       return new Response(null, { status: 204 });
     }
     if (path === "/workflow/tasks/7/first") {
-      workflow.workflowState.first = { state: "assigned", updateDate: 100, payload: {} };
+      workflow.workflowState.first = { state: "assigned", createdAt: 100, updateDate: 100, payload: {} };
       return new Response(JSON.stringify(workflow), { status: 200 });
     }
     if (path === "/workflow/tasks/7/first/running") {
@@ -466,6 +467,7 @@ test("must-retry errors persist waiting and defer the next invocation", async t 
     if (path === "/workflow/tasks/7/first" && options.method === "POST") {
       workflow.workflowState.first = {
         state: "assigned",
+        createdAt: Math.floor(Date.now() / 1000),
         updateDate: Math.floor(Date.now() / 1000),
         payload: {}
       };
@@ -556,6 +558,7 @@ test("run maxLoops stops after the requested number of task method invocations",
     if (options.method === "POST") {
       workflow.workflowState[taskId] = {
         state: "assigned",
+        createdAt: Math.floor(Date.now() / 1000),
         updateDate: Math.floor(Date.now() / 1000),
         payload: JSON.parse(options.body).payload
       };
@@ -601,7 +604,12 @@ test("worker re-runs graph-ready tasks marked for retry without creating duplica
     typeVersion: 1,
     state: "running",
     workflowState: {
-      first: { state: "retry", updateDate: 1, payload: { attempt: 1 } }
+      first: {
+        state: "retry",
+        createdAt: Math.floor(Date.now() / 1000),
+        updateDate: 1,
+        payload: { attempt: 1 }
+      }
     }
   };
   const calls = [];
@@ -682,6 +690,7 @@ test("decision conditionResult selects its branch and skips unselected tasks", a
     if (options.method === "POST") {
       workflow.workflowState[taskId] = {
         state: "assigned",
+        createdAt: Math.floor(Date.now() / 1000),
         updateDate: Math.floor(Date.now() / 1000),
         payload: {}
       };
@@ -763,7 +772,11 @@ test("decision task results require a string conditionResult", async t => {
     const match = /^\/workflow\/tasks\/7\/choose(?:\/(running|error))?$/.exec(path);
     if (!match) throw new Error(`Unexpected request ${options.method} ${path}`);
     if (options.method === "POST") {
-      workflow.workflowState.choose = { state: "assigned", payload: {} };
+      workflow.workflowState.choose = {
+        state: "assigned",
+        createdAt: Math.floor(Date.now() / 1000),
+        payload: {}
+      };
       return new Response(JSON.stringify(workflow), { status: 200 });
     }
     if (match[1] === "running") {
@@ -826,7 +839,12 @@ test("task method exceptions are persisted as task and workflow errors", async t
         return new Response(JSON.stringify([workflow]), { status: 200 });
       }
       if (path === "/workflow/tasks/7/first" && options.method === "POST") {
-        workflow.workflowState.first = { state: "assigned", updateDate: 1, payload: {} };
+        workflow.workflowState.first = {
+          state: "assigned",
+          createdAt: Math.floor(Date.now() / 1000),
+          updateDate: 1,
+          payload: {}
+        };
         return new Response(JSON.stringify(workflow), { status: 200 });
       }
       if (path === "/workflow/state/7/running") {

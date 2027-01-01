@@ -97,6 +97,7 @@ async function initialize() {
       workflow_id BIGINT UNSIGNED NOT NULL,
       task_name VARCHAR(255) NOT NULL,
       state VARCHAR(16) NOT NULL,
+      created_at BIGINT UNSIGNED NOT NULL,
       update_date BIGINT UNSIGNED NOT NULL,
       retry_after_seconds BIGINT UNSIGNED NULL,
       payload JSON NOT NULL,
@@ -107,9 +108,23 @@ async function initialize() {
     )
   `);
   const [taskColumns] = await pool.execute(
-    `SELECT COLUMN_NAME FROM information_schema.COLUMNS
+    `SELECT COLUMN_NAME, IS_NULLABLE FROM information_schema.COLUMNS
      WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'workflow_tasks'`
   );
+  const createdAtColumn = taskColumns.find(column => column.COLUMN_NAME === "created_at");
+  if (!createdAtColumn) {
+    await pool.execute(
+      "ALTER TABLE workflow_tasks ADD COLUMN created_at BIGINT UNSIGNED NULL AFTER state"
+    );
+  }
+  await pool.execute(
+    "UPDATE workflow_tasks SET created_at = update_date WHERE created_at IS NULL"
+  );
+  if (!createdAtColumn || createdAtColumn.IS_NULLABLE === "YES") {
+    await pool.execute(
+      "ALTER TABLE workflow_tasks MODIFY COLUMN created_at BIGINT UNSIGNED NOT NULL"
+    );
+  }
   if (!taskColumns.some(column => column.COLUMN_NAME === "condition_result")) {
     await pool.execute("ALTER TABLE workflow_tasks ADD COLUMN condition_result TEXT NULL");
   }

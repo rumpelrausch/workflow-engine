@@ -90,6 +90,7 @@ class WorkflowWorker {
    *   payload: Record<string, unknown>,
    *   taskStates: Record<string, {
    *     state: "assigned" | "running" | "finished" | "error" | "retry" | "skipped" | "waiting",
+   *     createdAt: number,
    *     updateDate: number,
    *     retryAfterSeconds?: number,
    *     payload: Record<string, unknown>,
@@ -285,8 +286,8 @@ class WorkflowWorker {
     const runningTaskState = workflow.workflowState?.[task.id];
     let result;
     try {
-      if (!Number.isInteger(runningTaskState?.updateDate)) {
-        throw new Error(`Running task "${task.id}" has no valid updateDate`);
+      if (!Number.isInteger(runningTaskState?.createdAt)) {
+        throw new Error(`Running task "${task.id}" has no valid createdAt`);
       }
       this.taskMethodInvocations++;
       const { workflowState: taskStates = {}, ...workflowStateForMethod } = workflow;
@@ -326,7 +327,7 @@ class WorkflowWorker {
         }
       }
     } catch (error) {
-      const timeoutMessage = Number.isInteger(runningTaskState?.updateDate)
+      const timeoutMessage = Number.isInteger(runningTaskState?.createdAt)
         ? this.#taskTimeoutMessage(task.id, runningTaskState)
         : null;
       if (timeoutMessage) {
@@ -378,11 +379,11 @@ class WorkflowWorker {
   }
 
   #taskTimeoutMessage(taskId, taskState) {
-    if (!Number.isInteger(taskState?.updateDate)) {
-      throw new Error(`Running task "${taskId}" has no valid updateDate`);
+    if (!Number.isInteger(taskState?.createdAt)) {
+      throw new Error(`Running task "${taskId}" has no valid createdAt`);
     }
     const maxRunningSeconds = this.methods.get(taskId).maxRunningSeconds;
-    return Math.floor(Date.now() / 1000) - taskState.updateDate > maxRunningSeconds
+    return Math.floor(Date.now() / 1000) - taskState.createdAt > maxRunningSeconds
       ? `Task exceeded max. run time (${maxRunningSeconds} seconds).`
       : null;
   }

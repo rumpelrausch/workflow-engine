@@ -1,4 +1,5 @@
 <?php
+
 declare(strict_types=1);
 
 final class WorkflowWorker
@@ -75,6 +76,7 @@ final class WorkflowWorker
      *     payload: array<string, mixed>,
      *     taskStates: array<string, array{
      *         state: 'assigned'|'running'|'finished'|'error'|'retry'|'skipped'|'waiting',
+     *         createdAt: int,
      *         updateDate: int,
      *         retryAfterSeconds?: int,
      *         payload: array<string, mixed>,
@@ -86,8 +88,7 @@ final class WorkflowWorker
         string $taskId,
         callable $method,
         int $maxRunningSeconds = self::DEFAULT_MAX_RUNNING_SECONDS
-    ): self
-    {
+    ): self {
         if ($this->flowchart === null) {
             throw new LogicException('Initialize a workflow before assigning methods');
         }
@@ -330,10 +331,12 @@ final class WorkflowWorker
         } elseif (str_starts_with($rest, '{{') && str_ends_with($rest, '}}')) {
             $label = substr($rest, 2, -2);
         } elseif ((str_starts_with($rest, '([') && str_ends_with($rest, '])')) ||
-            (str_starts_with($rest, '[(') && str_ends_with($rest, ')]'))) {
+            (str_starts_with($rest, '[(') && str_ends_with($rest, ')]'))
+        ) {
             $label = substr($rest, 2, -2);
         } elseif ((str_starts_with($rest, '[/') && str_ends_with($rest, '/]')) ||
-            (str_starts_with($rest, '[\\') && str_ends_with($rest, '\\]'))) {
+            (str_starts_with($rest, '[\\') && str_ends_with($rest, '\\]'))
+        ) {
             $label = substr($rest, 2, -2);
         } elseif (str_starts_with($rest, '>') && str_ends_with($rest, ']')) {
             $label = substr($rest, 1, -1);
@@ -563,8 +566,10 @@ final class WorkflowWorker
                     break;
                 }
             }
-            if ($sourceIsDecision && $edge['label'] !== null &&
-                ($predecessor->conditionResult ?? null) !== $edge['label']) {
+            if (
+                $sourceIsDecision && $edge['label'] !== null &&
+                ($predecessor->conditionResult ?? null) !== $edge['label']
+            ) {
                 continue;
             }
             $activePredecessors++;
@@ -574,9 +579,11 @@ final class WorkflowWorker
 
     private function isWaitingReady(object $taskState): bool
     {
-        if (!is_int($taskState->updateDate ?? null) ||
+        if (
+            !is_int($taskState->updateDate ?? null) ||
             !is_int($taskState->retryAfterSeconds ?? null) ||
-            $taskState->retryAfterSeconds < 0) {
+            $taskState->retryAfterSeconds < 0
+        ) {
             throw new RuntimeException('Waiting task has an invalid updateDate or retryAfterSeconds');
         }
         return time() - $taskState->updateDate >= $taskState->retryAfterSeconds;
@@ -596,8 +603,8 @@ final class WorkflowWorker
     {
         $runningTaskState = $workflow->workflowState->{$task['id']} ?? null;
         try {
-            if (!is_int($runningTaskState->updateDate ?? null)) {
-                throw new RuntimeException("Running task \"{$task['id']}\" has no valid updateDate");
+            if (!is_int($runningTaskState->createdAt ?? null)) {
+                throw new RuntimeException("Running task \"{$task['id']}\" has no valid createdAt");
             }
             $this->taskMethodInvocations++;
             $workflowState = json_decode(
@@ -644,14 +651,16 @@ final class WorkflowWorker
             $payload = property_exists($result, 'payload') ? $result->payload : (object)[];
             json_encode($payload, JSON_THROW_ON_ERROR);
             foreach (['filterValue1', 'filterValue2', 'filterValue3', 'filterValue4'] as $name) {
-                if (property_exists($result, $name) &&
+                if (
+                    property_exists($result, $name) &&
                     $result->{$name} !== null &&
-                    (!is_string($result->{$name}) || strlen($result->{$name}) > 255)) {
+                    (!is_string($result->{$name}) || strlen($result->{$name}) > 255)
+                ) {
                     throw new UnexpectedValueException("$name must be a string of at most 255 characters or null");
                 }
             }
         } catch (MustRetryException $error) {
-            $timeoutMessage = is_int($runningTaskState->updateDate ?? null)
+            $timeoutMessage = is_int($runningTaskState->createdAt ?? null)
                 ? $this->taskTimeoutMessage($task['id'], $runningTaskState)
                 : null;
             $result = $timeoutMessage === null
@@ -664,7 +673,7 @@ final class WorkflowWorker
                     'payload' => (object)['errorMessage' => $timeoutMessage]
                 ];
         } catch (Throwable $error) {
-            $timeoutMessage = is_int($runningTaskState->updateDate ?? null)
+            $timeoutMessage = is_int($runningTaskState->createdAt ?? null)
                 ? $this->taskTimeoutMessage($task['id'], $runningTaskState)
                 : null;
             $result = (object)[
@@ -709,11 +718,11 @@ final class WorkflowWorker
 
     private function taskTimeoutMessage(string $taskId, object $taskState): ?string
     {
-        if (!is_int($taskState->updateDate ?? null)) {
-            throw new RuntimeException("Running task \"$taskId\" has no valid updateDate");
+        if (!is_int($taskState->createdAt ?? null)) {
+            throw new RuntimeException("Running task \"$taskId\" has no valid createdAt");
         }
         $maxRunningSeconds = $this->methods[$taskId]['maxRunningSeconds'];
-        return time() - $taskState->updateDate > $maxRunningSeconds
+        return time() - $taskState->createdAt > $maxRunningSeconds
             ? "Task exceeded max. run time ($maxRunningSeconds seconds)."
             : null;
     }
@@ -773,18 +782,18 @@ final class WorkflowApiException extends RuntimeException
         parent::__construct($message);
         $this->statusCode = $statusCode;
     }
+}
 
-    final class MustRetryException extends RuntimeException
+final class MustRetryException extends RuntimeException
+{
+    public int $retryAfterSeconds;
+
+    public function __construct(int $retryAfterSeconds, string $message = 'Task must retry')
     {
-        public int $retryAfterSeconds;
-
-        public function __construct(int $retryAfterSeconds, string $message = 'Task must retry')
-        {
-            if ($retryAfterSeconds < 0) {
-                throw new InvalidArgumentException('retryAfterSeconds must be non-negative');
-            }
-            parent::__construct($message);
-            $this->retryAfterSeconds = $retryAfterSeconds;
+        if ($retryAfterSeconds < 0) {
+            throw new InvalidArgumentException('retryAfterSeconds must be non-negative');
         }
+        parent::__construct($message);
+        $this->retryAfterSeconds = $retryAfterSeconds;
     }
 }

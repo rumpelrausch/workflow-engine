@@ -80,13 +80,14 @@ async function getWorkflow(id) {
   if (!rows.length) return null;
   const workflow = rows[0];
   const [taskRows] = await pool.execute(
-    "SELECT task_name, state, update_date, retry_after_seconds, payload, condition_result FROM workflow_tasks WHERE workflow_id = ?",
+    "SELECT task_name, state, created_at, update_date, retry_after_seconds, payload, condition_result FROM workflow_tasks WHERE workflow_id = ?",
     [id]
   );
   const workflowState = {};
   for (const task of taskRows) {
     workflowState[task.task_name] = {
       state: task.state,
+      createdAt: Number(task.created_at),
       updateDate: Number(task.update_date),
       payload: parsePayload(task.payload)
     };
@@ -163,6 +164,7 @@ const openapiSpec = {
               type: "object",
               properties: {
                 state: { type: "string", enum: ["assigned", "running", "finished", "error", "retry", "skipped", "waiting"] },
+                createdAt: { type: "integer" },
                 updateDate: { type: "integer" },
                 retryAfterSeconds: { type: "integer", minimum: 0 },
                 payload: {},
@@ -696,8 +698,8 @@ app.post("/workflow/tasks/:workflowId/:taskName", async (req, res, next) => {
       ? req.body.payload
       : {};
     await connection.execute(
-      "INSERT INTO workflow_tasks (workflow_id, task_name, state, update_date, payload) VALUES (?, ?, 'assigned', ?, ?)",
-      [req.params.workflowId, req.params.taskName, timestamp, JSON.stringify(payload)]
+      "INSERT INTO workflow_tasks (workflow_id, task_name, state, created_at, update_date, payload) VALUES (?, ?, 'assigned', ?, ?, ?)",
+      [req.params.workflowId, req.params.taskName, timestamp, timestamp, JSON.stringify(payload)]
     );
     await connection.execute(
       "UPDATE workflow_instances SET update_date = ? WHERE id = ?",

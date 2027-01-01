@@ -164,7 +164,11 @@ $retryWorker->assignMethod('choose', static function () use (&$retryAttempts): s
     if ($retryAttempts === 1) {
         throw new MustRetryException(3);
     }
-    return json_encode(['state' => 'finished', 'payload' => ['retried' => true]], JSON_THROW_ON_ERROR);
+    return json_encode([
+        'state' => 'finished',
+        'payload' => ['retried' => true],
+        'conditionResult' => 'yes'
+    ], JSON_THROW_ON_ERROR);
 });
 $retryWorker->assignMethod('yesTask', static fn(): string => '{}');
 $retryWorker->assignMethod('noTask', static fn(): string => '{}');
@@ -179,9 +183,10 @@ check($retryAttempts === 1, 'Waiting task callback remains deferred');
 requestTestApi("$apiUrl/__ageWaiting", 'POST');
 check($runCycle->invoke($retryWorker), 'Waiting task is picked up after its interval');
 check($retryAttempts === 2, 'Waiting task callback is called after its interval');
+$workflow = requestTestApi("$apiUrl/__state");
 check(
-    requestTestApi("$apiUrl/__state")->workflowState->choose->state === 'finished',
-    'Retried task can finish normally'
+    $workflow->workflowState->choose->state === 'finished',
+    'Retried task can finish normally: ' . json_encode($workflow, JSON_THROW_ON_ERROR)
 );
 
 echo "PHP SDK tests passed\n";

@@ -54,7 +54,8 @@ if ($path === '/__stale' && $method === 'POST') {
     $workflow->state = 'running';
     $workflow->workflowState->choose = (object)[
         'state' => 'running',
-        'updateDate' => time() - 2,
+        'createdAt' => time() - 2,
+        'updateDate' => time(),
         'payload' => (object)[]
     ];
     writeWorkflow($workflow);
@@ -121,6 +122,7 @@ if (
         $body = json_decode(file_get_contents('php://input'), false, 512, JSON_THROW_ON_ERROR);
         $workflow->workflowState->{$taskId} = (object)[
             'state' => 'assigned',
+            'createdAt' => time(),
             'updateDate' => time(),
             'payload' => $body->payload ?? (object)[]
         ];

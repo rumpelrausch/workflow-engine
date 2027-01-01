@@ -28,12 +28,14 @@ async function assignMethods(worker) {
     await setTimeout(2000);
     return completed({ order });
   });
+
   worker.assignMethod("logStart", async workflowState => {
     console.log("logStart", workflowState);
     console.log(`Started logging for workflow ${workflowState.id}`);
     await setTimeout(2000);
     return completed();
   });
+  
   worker.assignMethod("createOrder", async workflowState => {
     console.log("createOrder", workflowState);
     const input = workflowState.taskStates.loadData.payload.order;
@@ -47,6 +49,7 @@ async function assignMethods(worker) {
     // await setTimeout(2000);
     return completed({ orderId, order: input }, {filterValue2: orderId});
   });
+  
   worker.assignMethod("determineDocType", async workflowState => {
     console.log("determineDocType", workflowState);
     const orderId = workflowState.taskStates.createOrder.payload.orderId;
@@ -55,6 +58,7 @@ async function assignMethods(worker) {
     await setTimeout(2000);
     return completed({ documentType: docType }, { conditionResult: docType});
   });
+  
   worker.assignMethod("createOrderPdf", async workflowState => {
     console.log("createOrderPdf", workflowState);
     const orderId = workflowState.taskStates.createOrder.payload.orderId;
@@ -64,6 +68,7 @@ async function assignMethods(worker) {
     await setTimeout(2000);
     return completed({ orderId, pdfPath });
   });
+  
   worker.assignMethod("createOrderXml", async workflowState => {
     console.log("createOrderXml", workflowState);
     const orderId = workflowState.taskStates.createOrder.payload.orderId;
@@ -72,6 +77,7 @@ async function assignMethods(worker) {
     await setTimeout(2000);
     return completed({ orderId, xmlPath });
   });
+  
   worker.assignMethod("createOrderTxt", async workflowState => {
     console.log("createOrderTxt", workflowState);
     const orderId = workflowState.taskStates.createOrder.payload.orderId;
@@ -80,6 +86,7 @@ async function assignMethods(worker) {
     await setTimeout(2000);
     return completed({ orderId, txtPath });
   });
+  
   worker.assignMethod("logFinished", async workflowState => {
     console.log("logFinished", workflowState);
     const orderId = workflowState.taskStates.createOrder.payload.orderId;

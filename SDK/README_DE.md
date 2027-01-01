@@ -67,6 +67,7 @@ type WorkflowState = {
   payload: Record<string, unknown>;
   taskStates: Record<string, {
     state: "assigned" | "running" | "finished" | "error" | "retry" | "skipped" | "waiting";
+    createdAt: number;
     updateDate: number;
     retryAfterSeconds?: number;
     payload: Record<string, unknown>;
@@ -77,7 +78,7 @@ type WorkflowState = {
 
 Die Eigenschaft `taskStates` ordnet Task-IDs ihren Snapshots zu. Wartende Einträge enthalten außerdem `retryAfterSeconds`; bei Entscheidungstasks kann `conditionResult` vorhanden sein.
 
-`maxRunningSeconds` ist in Node.js standardmäßig 600 Sekunden und in PHP 8 60 Sekunden; der Wert kann pro Task überschrieben werden. Das SDK vergleicht während der Abfrage und nach Rückkehr des Callbacks die aktuelle Zeit mit dem gespeicherten `updateDate` des Tasks. Bei Überschreitung wird der Status `error` mit `{"errorMessage":"Task exceeded max. run time (<limit> seconds)."}` gespeichert. Es wird kein Timer verwendet; ein laufender Callback wird daher nicht unterbrochen.
+`maxRunningSeconds` ist in Node.js standardmäßig 600 Sekunden und in PHP 8 60 Sekunden; der Wert kann pro Task überschrieben werden. Das SDK vergleicht während der Abfrage und nach Rückkehr des Callbacks die aktuelle Zeit mit dem gespeicherten `createdAt` des Tasks. Bei Überschreitung wird der Status `error` mit `{"errorMessage":"Task exceeded max. run time (<limit> seconds)."}` gespeichert. Es wird kein Timer verwendet; ein laufender Callback wird daher nicht unterbrochen.
 
 Der Callback muss eine JSON-Zeichenkette mit einem Objekt dieser Form zurückgeben:
 

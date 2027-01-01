@@ -41,21 +41,29 @@ $worker->assignMethod('loadData', static function (array $workflowState): string
     delayForTask();
     return completed(['order' => $order]);
 });
+
 $worker->assignMethod('logStart', static function (array $workflowState): string {
     echo "Started logging for workflow {$workflowState['id']}\n";
     delayForTask();
     return completed();
 });
+
 $worker->assignMethod('createOrder', static function (array $workflowState): string {
+    static $loopCount = 0;
     $input = $workflowState['taskStates']['loadData']['payload']['order'];
     $orderId = 'SO-' . $workflowState['id'];
     echo "Created order $orderId for {$input['customer']}\n";
-    delayForTask();
+    if($loopCount < 5) {
+        echo "Waiting for async order creation success\n";
+        $loopCount++;
+        throw new MustRetryException(1);
+    }
     return completed(
         ['orderId' => $orderId, 'order' => $input],
         ['filterValue2' => $orderId]
     );
-});
+}, 2);
+
 $worker->assignMethod('determineDocType', static function (array $workflowState): string {
     $orderId = $workflowState['taskStates']['createOrder']['payload']['orderId'];
     $documentType = ['pdf', 'xml', 'txt'][random_int(0, 2)];
@@ -63,6 +71,7 @@ $worker->assignMethod('determineDocType', static function (array $workflowState)
     delayForTask();
     return completed(['documentType' => $documentType], ['conditionResult' => $documentType]);
 });
+
 $worker->assignMethod('createOrderPdf', static function (array $workflowState): string {
     $orderId = $workflowState['taskStates']['createOrder']['payload']['orderId'];
     $pdfPath = "orders/$orderId.pdf";
@@ -70,6 +79,7 @@ $worker->assignMethod('createOrderPdf', static function (array $workflowState): 
     delayForTask();
     return completed(['orderId' => $orderId, 'pdfPath' => $pdfPath]);
 });
+
 $worker->assignMethod('createOrderXml', static function (array $workflowState): string {
     $orderId = $workflowState['taskStates']['createOrder']['payload']['orderId'];
     $xmlPath = "orders/$orderId.xml";
@@ -77,6 +87,7 @@ $worker->assignMethod('createOrderXml', static function (array $workflowState): 
     delayForTask();
     return completed(['orderId' => $orderId, 'xmlPath' => $xmlPath]);
 });
+
 $worker->assignMethod('createOrderTxt', static function (array $workflowState): string {
     $orderId = $workflowState['taskStates']['createOrder']['payload']['orderId'];
     $txtPath = "orders/$orderId.txt";
@@ -84,6 +95,7 @@ $worker->assignMethod('createOrderTxt', static function (array $workflowState): 
     delayForTask();
     return completed(['orderId' => $orderId, 'txtPath' => $txtPath]);
 });
+
 $worker->assignMethod('logFinished', static function (array $workflowState): string {
     $orderId = $workflowState['taskStates']['createOrder']['payload']['orderId'];
     $documentType = $workflowState['taskStates']['determineDocType']['conditionResult'];
