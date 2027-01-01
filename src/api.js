@@ -251,7 +251,11 @@ const openapiSpec = {
             }
           }
         },
-        responses: { "200": { description: "Created workflow definition" }, "422": { description: "Invalid definition data or unsupported Mermaid syntax" } }
+        responses: {
+          "200": { description: "Created workflow definition" },
+          "409": { description: "A workflow instance already uses this type and version" },
+          "422": { description: "Invalid definition data or unsupported Mermaid syntax" }
+        }
       }
     },
     "/workflowDefinition/{typeName}/{typeVersion}": {
@@ -277,7 +281,11 @@ const openapiSpec = {
             }
           }
         },
-        responses: { "200": { description: "Updated definition" }, "422": { description: "Invalid definition data or unsupported Mermaid syntax" } }
+        responses: {
+          "200": { description: "Updated definition" },
+          "409": { description: "A workflow instance already uses this type and version" },
+          "422": { description: "Invalid definition data or unsupported Mermaid syntax" }
+        }
       },
       patch: {
         summary: "Update a workflow definition",
@@ -296,9 +304,20 @@ const openapiSpec = {
             }
           }
         },
-        responses: { "200": { description: "Updated definition" }, "422": { description: "Invalid definition data or unsupported Mermaid syntax" } }
+        responses: {
+          "200": { description: "Updated definition" },
+          "409": { description: "A workflow instance already uses this type and version" },
+          "422": { description: "Invalid definition data or unsupported Mermaid syntax" }
+        }
       },
-      delete: { summary: "Delete a workflow definition", responses: { "204": { description: "Deleted" } } }
+      delete: {
+        summary: "Delete a workflow definition",
+        responses: {
+          "204": { description: "Deleted" },
+          "404": { description: "Workflow definition not found" },
+          "409": { description: "A workflow instance already uses this type and version" }
+        }
+      }
     },
     "/workflowDefinition/html/{typeName}/{typeVersion}": {
       parameters: [
@@ -349,7 +368,10 @@ const openapiSpec = {
             }
           }
         },
-        responses: { "200": { description: "Workflow instance", content: { "application/json": { schema: { $ref: "#/components/schemas/WorkflowInstance" } } } } }
+        responses: {
+          "200": { description: "Workflow instance", content: { "application/json": { schema: { $ref: "#/components/schemas/WorkflowInstance" } } } },
+          "404": { description: "Workflow definition not found" }
+        }
       }
     },
     "/workflow/{id}": {
@@ -484,12 +506,20 @@ app.get("/docs/api", (req, res) => {
 app.get("/workflowDefinitionEditor", async (req, res, next) => {
   try {
     const [rows] = await pool.execute(
-      "SELECT type_name, type_version, definition FROM workflow_templates ORDER BY type_name, type_version"
+      `SELECT template.type_name, template.type_version, template.definition,
+              EXISTS(
+                SELECT 1 FROM workflow_instances AS instance
+                WHERE instance.type_name = template.type_name
+                  AND instance.type_version = template.type_version
+              ) AS has_instances
+       FROM workflow_templates AS template
+       ORDER BY template.type_name, template.type_version`
     );
     const definitions = rows.map(row => ({
       typeName: row.type_name,
       typeVersion: Number(row.type_version),
-      definition: row.definition
+      definition: row.definition,
+      hasInstances: Boolean(row.has_instances)
     }));
     res.type("html").send(renderWorkflowDefinitionEditorHtml(definitions));
   } catch (error) { next(error); }
@@ -541,12 +571,40 @@ async function saveTemplate(req, res, next) {
   const validation = validateWorkflowDefinition(definition);
   if (!validation.valid) return res.status(422).json({ error: validation.error });
   try {
-    await pool.execute(
-      `INSERT INTO workflow_templates (type_name, type_version, definition)
-       VALUES (?, ?, ?)
-       ON DUPLICATE KEY UPDATE definition = VALUES(definition)`,
-      [typeName, Number(typeVersion), definition]
-    );
+    const connection = await pool.getConnection();
+    let transactionStarted = false;
+    try {
+      await connection.beginTransaction();
+      transactionStarted = true;
+      await connection.execute(
+        "SELECT type_name FROM workflow_templates WHERE type_name = ? AND type_version = ? FOR UPDATE",
+        [typeName, Number(typeVersion)]
+      );
+      const [instances] = await connection.execute(
+        "SELECT id FROM workflow_instances WHERE type_name = ? AND type_version = ? LIMIT 1 FOR UPDATE",
+        [typeName, Number(typeVersion)]
+      );
+      if (instances.length) {
+        await connection.rollback();
+        transactionStarted = false;
+        return res.status(409).json({
+          error: "workflow definition cannot be saved while workflow instances use it"
+        });
+      }
+      await connection.execute(
+        `INSERT INTO workflow_templates (type_name, type_version, definition)
+         VALUES (?, ?, ?)
+         ON DUPLICATE KEY UPDATE definition = VALUES(definition)`,
+        [typeName, Number(typeVersion), definition]
+      );
+      await connection.commit();
+      transactionStarted = false;
+    } catch (error) {
+      if (transactionStarted) await connection.rollback();
+      throw error;
+    } finally {
+      connection.release();
+    }
     res.status(200).json({
       typeName,
       typeVersion: Number(typeVersion),
@@ -574,12 +632,44 @@ app.get("/workflowDefinitions", async (req, res, next) => {
 
 app.delete("/workflowDefinition/:typeName/:typeVersion", async (req, res, next) => {
   try {
-    const [result] = await pool.execute(
-      "DELETE FROM workflow_templates WHERE type_name = ? AND type_version = ?",
-      [req.params.typeName, Number(req.params.typeVersion)]
-    );
-    if (!result.affectedRows) return res.status(404).json({ error: "workflow definition not found" });
-    res.status(204).end();
+    const connection = await pool.getConnection();
+    let transactionStarted = false;
+    try {
+      await connection.beginTransaction();
+      transactionStarted = true;
+      const [templates] = await connection.execute(
+        "SELECT type_name FROM workflow_templates WHERE type_name = ? AND type_version = ? FOR UPDATE",
+        [req.params.typeName, Number(req.params.typeVersion)]
+      );
+      if (!templates.length) {
+        await connection.rollback();
+        transactionStarted = false;
+        return res.status(404).json({ error: "workflow definition not found" });
+      }
+      const [instances] = await connection.execute(
+        "SELECT id FROM workflow_instances WHERE type_name = ? AND type_version = ? LIMIT 1 FOR UPDATE",
+        [req.params.typeName, Number(req.params.typeVersion)]
+      );
+      if (instances.length) {
+        await connection.rollback();
+        transactionStarted = false;
+        return res.status(409).json({
+          error: "workflow definition cannot be deleted while workflow instances use it"
+        });
+      }
+      await connection.execute(
+        "DELETE FROM workflow_templates WHERE type_name = ? AND type_version = ?",
+        [req.params.typeName, Number(req.params.typeVersion)]
+      );
+      await connection.commit();
+      transactionStarted = false;
+      res.status(204).end();
+    } catch (error) {
+      if (transactionStarted) await connection.rollback();
+      throw error;
+    } finally {
+      connection.release();
+    }
   } catch (error) { next(error); }
 });
 
@@ -596,14 +686,38 @@ app.post("/workflow/:typeName/:typeVersion", async (req, res, next) => {
       return res.status(422).json({ error: "filterValue1 through filterValue4 must be strings of at most 255 characters or null" });
     }
     const createDate = nowSeconds();
-    const [result] = await pool.execute(
-      `INSERT INTO workflow_instances
-       (type_name, type_version, create_date, update_date, state, workflow_payload,
-        filter_value1, filter_value2, filter_value3, filter_value4)
-       VALUES (?, ?, ?, ?, 'idle', ?, ?, ?, ?, ?)`,
-      [req.params.typeName, Number(req.params.typeVersion), createDate, createDate, serializedPayload, ...filterValues]
-    );
-    const workflow = await getWorkflow(result.insertId);
+    const connection = await pool.getConnection();
+    let transactionStarted = false;
+    let insertId;
+    try {
+      await connection.beginTransaction();
+      transactionStarted = true;
+      const [templates] = await connection.execute(
+        "SELECT type_name FROM workflow_templates WHERE type_name = ? AND type_version = ? LOCK IN SHARE MODE",
+        [req.params.typeName, Number(req.params.typeVersion)]
+      );
+      if (!templates.length) {
+        await connection.rollback();
+        transactionStarted = false;
+        return res.status(404).json({ error: "workflow definition not found" });
+      }
+      const [result] = await connection.execute(
+        `INSERT INTO workflow_instances
+         (type_name, type_version, create_date, update_date, state, workflow_payload,
+          filter_value1, filter_value2, filter_value3, filter_value4)
+         VALUES (?, ?, ?, ?, 'idle', ?, ?, ?, ?, ?)`,
+        [req.params.typeName, Number(req.params.typeVersion), createDate, createDate, serializedPayload, ...filterValues]
+      );
+      insertId = result.insertId;
+      await connection.commit();
+      transactionStarted = false;
+    } catch (error) {
+      if (transactionStarted) await connection.rollback();
+      throw error;
+    } finally {
+      connection.release();
+    }
+    const workflow = await getWorkflow(insertId);
     res.status(200).json(workflow);
   } catch (error) { next(error); }
 });

@@ -42,6 +42,22 @@ function renderWorkflowDefinitionEditorHtml(definitions = []) {
     .save-controls input { min-width: 14rem; padding: .45rem .6rem; border: 1px solid #c4c7c5; border-radius: .35rem; font: inherit; }
     .save-controls button { padding: .45rem .7rem; border: 1px solid #1a73e8; border-radius: .35rem; background: #1a73e8; color: #fff; font: inherit; cursor: pointer; }
     .save-controls button:disabled { border-color: #c4c7c5; background: #f1f3f4; color: #5f6368; cursor: not-allowed; }
+    .save-controls button.danger { border-color: #b3261e; background: #b3261e; }
+    #usage-note { color: #b06000; }
+    #save-modal { width: min(28rem, calc(100vw - 2rem)); border: 0; border-radius: .5rem; padding: 1.25rem; box-shadow: 0 8px 32px #0004; }
+    #save-modal::backdrop { background: #20212480; }
+    #save-form { display: grid; gap: .75rem; }
+    #save-form h2 { margin: 0 0 .25rem; }
+    #save-form label { margin: 0; }
+    #save-form input { display: block; width: 100%; margin-top: .25rem; padding: .5rem; border: 1px solid #c4c7c5; border-radius: .3rem; font: inherit; }
+    .modal-actions { display: flex; justify-content: flex-end; gap: .5rem; margin-top: .5rem; }
+    .modal-actions button { padding: .45rem .75rem; border: 1px solid #c4c7c5; border-radius: .3rem; background: #fff; font: inherit; cursor: pointer; }
+    .modal-actions button[type="submit"] { border-color: #1a73e8; background: #1a73e8; color: #fff; }
+    .modal-actions button.danger { border-color: #b3261e; background: #b3261e; color: #fff; }
+    .modal-actions button:disabled { opacity: .6; cursor: wait; }
+    .modal-warning { color: #b06000; }
+    .toast { position: fixed; z-index: 20; top: 1rem; right: 1rem; max-width: min(32rem, calc(100vw - 2rem)); padding: .75rem 1rem; border-radius: .4rem; background: oklch(0.53 0.08 153.08); color: #fff; box-shadow: 0 3px 12px #0004; }
+    .toast[data-kind="error"] { background: hsl(4, 36%, 41%); }
     [hidden] { display: none !important; }
     .panes { display: grid; grid-template-columns: minmax(20rem, 1fr) minmax(20rem, 1fr); gap: 1rem; align-items: start; }
     .pane { min-width: 0; }
@@ -50,6 +66,7 @@ function renderWorkflowDefinitionEditorHtml(definitions = []) {
     .preview-heading h2 { margin: 0; }
     textarea, #diagram { width: 100%; min-height: 65vh; margin: 0; padding: 1rem; border: 1px solid #c4c7c5; border-radius: .35rem; background: #fff; }
     textarea { resize: vertical; color: #202124; font: 14px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; tab-size: 2; }
+    textarea:read-only { background: #f1f3f4; color: #5f6368; }
     #diagram { overflow: auto; }
     #status { min-height: 1.5rem; margin: 0; color: #137333; font-size: .85rem; text-align: right; }
     #status[data-kind="checking"] { color: #5f6368; }
@@ -74,11 +91,13 @@ function renderWorkflowDefinitionEditorHtml(definitions = []) {
       <button id="back-to-list" type="button">Back to workflow list</button>
       <h2 id="selected-definition"></h2>
       <p class="hint">Each node must lead to <code>END</code>; cycles and outgoing edges from <code>END</code> are not allowed. Connection labels are only allowed from decision nodes.</p>
+      <p id="usage-note" hidden></p>
       <div class="save-controls">
         <label for="api-token">Bearer token required to save
           <input id="api-token" type="password" autocomplete="current-password">
         </label>
         <button id="save-definition" type="button" disabled>Save definition</button>
+        <button id="delete-definition" class="danger" type="button">Delete definition</button>
       </div>
       <div class="panes">
         <section class="pane" aria-labelledby="source-heading">
@@ -95,6 +114,33 @@ function renderWorkflowDefinitionEditorHtml(definitions = []) {
       </div>
     </section>
   </main>
+  <dialog id="save-modal" aria-labelledby="save-modal-title">
+    <form id="save-form">
+      <h2 id="save-modal-title">Save workflow definition</h2>
+      <label for="save-type-name">Name
+        <input id="save-type-name" name="typeName" type="text" required>
+      </label>
+      <label for="save-type-version">Version
+        <input id="save-type-version" name="typeVersion" type="number" step="1" required>
+      </label>
+      <p id="save-warning" class="modal-warning" hidden></p>
+      <div class="modal-actions">
+        <button id="cancel-save" type="button">Cancel</button>
+        <button id="confirm-save" type="submit">Save</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="delete-modal" aria-labelledby="delete-modal-title">
+    <form id="delete-form">
+      <h2 id="delete-modal-title">Delete workflow definition</h2>
+      <p id="delete-confirmation"></p>
+      <div class="modal-actions">
+        <button id="cancel-delete" type="button">Cancel</button>
+        <button id="confirm-delete" class="danger" type="submit">Delete</button>
+      </div>
+    </form>
+  </dialog>
+  <div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true" hidden></div>
   <script type="module">
     import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
     mermaid.initialize({ startOnLoad: false, securityLevel: "strict" });
@@ -105,23 +151,59 @@ function renderWorkflowDefinitionEditorHtml(definitions = []) {
     const diagram = document.getElementById("diagram");
     const status = document.getElementById("status");
     const saveButton = document.getElementById("save-definition");
+    const deleteButton = document.getElementById("delete-definition");
+    const saveModal = document.getElementById("save-modal");
+    const saveForm = document.getElementById("save-form");
+    const saveWarning = document.getElementById("save-warning");
+    const typeNameInput = document.getElementById("save-type-name");
+    const typeVersionInput = document.getElementById("save-type-version");
+    const confirmSaveButton = document.getElementById("confirm-save");
+    const deleteModal = document.getElementById("delete-modal");
+    const deleteForm = document.getElementById("delete-form");
+    const confirmDeleteButton = document.getElementById("confirm-delete");
     const definitionList = document.getElementById("definition-list");
     const emptyList = document.getElementById("empty-list");
+    const toast = document.getElementById("toast");
     let editVersion = 0;
     let selectedDefinitionIndex = null;
     let validatedDefinition = null;
     let validationTimer;
+    let toastTimer;
     let renderQueue = Promise.resolve();
-    definitions.forEach((definition, index) => {
-      const item = document.createElement("li");
-      const button = document.createElement("button");
-      button.type = "button";
-      button.textContent = definition.typeName + " v" + definition.typeVersion;
-      button.addEventListener("click", () => openDefinition(index));
-      item.append(button);
-      definitionList.append(item);
-    });
-    emptyList.hidden = definitions.length > 0;
+    function showToast(message, kind) {
+      toast.textContent = message;
+      toast.dataset.kind = kind;
+      toast.hidden = false;
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { toast.hidden = true; }, 5000);
+    }
+    function renderDefinitionList() {
+      definitionList.replaceChildren();
+      definitions.forEach((definition, index) => {
+        const item = document.createElement("li");
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = definition.typeName + " - V" + definition.typeVersion +
+          (definition.hasInstances ? " (in use)" : "");
+        button.addEventListener("click", () => openDefinition(index));
+        item.append(button);
+        definitionList.append(item);
+      });
+      emptyList.hidden = definitions.length > 0;
+    }
+    renderDefinitionList();
+    function markDefinitionInUse(definition) {
+      if (!definition) return;
+      definition.hasInstances = true;
+      renderDefinitionList();
+      if (definitions[selectedDefinitionIndex] !== definition) return;
+      editor.readOnly = true;
+      deleteButton.disabled = true;
+      const usageNote = document.getElementById("usage-note");
+      usageNote.hidden = false;
+      usageNote.textContent =
+        "This definition has workflow instances and is read-only. It can only be saved under a different Name and Version.";
+    }
     function openDefinition(index) {
       const definition = definitions[index];
       if (!definition) return;
@@ -129,7 +211,15 @@ function renderWorkflowDefinitionEditorHtml(definitions = []) {
       workflowList.hidden = true;
       editorView.hidden = false;
       document.getElementById("selected-definition").textContent =
-        definition.typeName + " v" + definition.typeVersion;
+        definition.typeName + " - V" + definition.typeVersion;
+      editor.readOnly = Boolean(definition.hasInstances);
+      saveButton.disabled = true;
+      deleteButton.disabled = Boolean(definition.hasInstances);
+      const usageNote = document.getElementById("usage-note");
+      usageNote.hidden = !definition.hasInstances;
+      usageNote.textContent = definition.hasInstances
+        ? "This definition has workflow instances and is read-only. It can only be saved under a different name/version."
+        : "";
       editor.value = definition.definition;
       editor.dispatchEvent(new Event("input"));
     }
@@ -201,20 +291,41 @@ function renderWorkflowDefinitionEditorHtml(definitions = []) {
       setStatus("Checking supported Mermaid syntax...", "checking");
       validationTimer = setTimeout(() => { void validate(version); }, 250);
     });
-    saveButton.addEventListener("click", async () => {
+    saveButton.addEventListener("click", () => {
       if (selectedDefinitionIndex === null || validatedDefinition !== editor.value) return;
       const token = document.getElementById("api-token").value.trim();
       if (!token) {
-        setStatus("Enter a bearer token to save this definition.", "error");
+        showToast("Enter a bearer token to save this definition.", "error");
+        return;
+      }
+      const selected = definitions[selectedDefinitionIndex];
+      typeNameInput.value = selected.typeName;
+      typeVersionInput.value = selected.typeVersion;
+      saveWarning.hidden = !selected.hasInstances;
+      saveWarning.textContent = selected.hasInstances
+        ? "This version is in use and cannot be overwritten. Choose a different Name and Version to save a copy."
+        : "";
+      saveModal.showModal();
+    });
+    document.getElementById("cancel-save").addEventListener("click", () => saveModal.close());
+    saveForm.addEventListener("submit", async event => {
+      event.preventDefault();
+      if (selectedDefinitionIndex === null || validatedDefinition !== editor.value) return;
+      const typeName = typeNameInput.value.trim();
+      const typeVersion = Number(typeVersionInput.value);
+      if (!typeName || !Number.isInteger(typeVersion)) return;
+      const token = document.getElementById("api-token").value.trim();
+      if (!token) {
+        showToast("Enter a bearer token to save this definition.", "error");
+        saveModal.close();
         return;
       }
       const definition = editor.value;
-      const selected = definitions[selectedDefinitionIndex];
-      saveButton.disabled = true;
+      confirmSaveButton.disabled = true;
       try {
         const response = await fetch(
-          "/workflowDefinition/" + encodeURIComponent(selected.typeName) + "/" +
-            encodeURIComponent(selected.typeVersion),
+          "/workflowDefinition/" + encodeURIComponent(typeName) + "/" +
+            encodeURIComponent(typeVersion),
           {
             method: "PATCH",
             headers: {
@@ -225,13 +336,94 @@ function renderWorkflowDefinitionEditorHtml(definitions = []) {
           }
         );
         const result = await response.json();
-        if (!response.ok) throw new Error(result.error || "Save failed with HTTP " + response.status);
-        selected.definition = definition;
-        if (validatedDefinition === editor.value) setStatus("Saved workflow definition.", "valid");
+        if (!response.ok) {
+          if (response.status === 409) {
+            markDefinitionInUse(definitions.find(item =>
+              item.typeName === typeName && Number(item.typeVersion) === typeVersion
+            ));
+          }
+          throw new Error(result.error || "Save failed with HTTP " + response.status);
+        }
+        let savedIndex = definitions.findIndex(item =>
+          item.typeName === typeName && Number(item.typeVersion) === typeVersion
+        );
+        const savedDefinition = { typeName, typeVersion, definition, hasInstances: false };
+        if (savedIndex < 0) {
+          savedIndex = definitions.length;
+          definitions.push(savedDefinition);
+        } else {
+          definitions[savedIndex] = savedDefinition;
+        }
+        renderDefinitionList();
+        selectedDefinitionIndex = savedIndex;
+        document.getElementById("selected-definition").textContent = typeName + " - V" + typeVersion;
+        editor.readOnly = false;
+        deleteButton.disabled = false;
+        const usageNote = document.getElementById("usage-note");
+        usageNote.hidden = true;
+        usageNote.textContent = "";
+        saveWarning.hidden = true;
+        saveModal.close();
+        showToast("Saved workflow definition " + typeName + " - V" + typeVersion + ".", "success");
       } catch (error) {
-        if (validatedDefinition === editor.value) setStatus("Save failed: " + String(error), "error");
+        saveModal.close();
+        showToast("Save failed: " + String(error), "error");
       } finally {
-        saveButton.disabled = validatedDefinition !== editor.value;
+        confirmSaveButton.disabled = false;
+      }
+    });
+    deleteButton.addEventListener("click", () => {
+      if (selectedDefinitionIndex === null) return;
+      const selected = definitions[selectedDefinitionIndex];
+      if (selected.hasInstances) return;
+      const token = document.getElementById("api-token").value.trim();
+      if (!token) {
+        showToast("Enter a bearer token to delete this definition.", "error");
+        return;
+      }
+      document.getElementById("delete-confirmation").textContent =
+        "Delete " + selected.typeName + " - V" + selected.typeVersion + "?";
+      deleteModal.showModal();
+    });
+    document.getElementById("cancel-delete").addEventListener("click", () => deleteModal.close());
+    deleteForm.addEventListener("submit", async event => {
+      event.preventDefault();
+      if (selectedDefinitionIndex === null) return;
+      const selected = definitions[selectedDefinitionIndex];
+      if (selected.hasInstances) return;
+      const token = document.getElementById("api-token").value.trim();
+      if (!token) {
+        showToast("Enter a bearer token to delete this definition.", "error");
+        deleteModal.close();
+        return;
+      }
+      confirmDeleteButton.disabled = true;
+      try {
+        const response = await fetch(
+          "/workflowDefinition/" + encodeURIComponent(selected.typeName) + "/" +
+            encodeURIComponent(selected.typeVersion),
+          { method: "DELETE", headers: { "Authorization": "Bearer " + token } }
+        );
+        if (!response.ok) {
+          const result = await response.json();
+          if (response.status === 409) markDefinitionInUse(selected);
+          throw new Error(result.error || "Delete failed with HTTP " + response.status);
+        }
+        const deletedName = selected.typeName;
+        const deletedVersion = selected.typeVersion;
+        definitions.splice(selectedDefinitionIndex, 1);
+        selectedDefinitionIndex = null;
+        validatedDefinition = null;
+        renderDefinitionList();
+        deleteModal.close();
+        editorView.hidden = true;
+        workflowList.hidden = false;
+        showToast("Deleted workflow definition " + deletedName + " - V" + deletedVersion + ".", "success");
+      } catch (error) {
+        deleteModal.close();
+        showToast("Delete failed: " + String(error), "error");
+      } finally {
+        confirmDeleteButton.disabled = false;
       }
     });
   </script>

@@ -11,7 +11,7 @@ The worker instance itself would be blocked for processing of
 other tasks. Worker instances usually are a well-calculated and
 limited resource. Blocking an instance impacts the whole system.
 
-This startegy must only be used for short waiting times with
+This strategy must only be used for short waiting times with
 fews loops.
 
 ## Longer waiting times

@@ -36,7 +36,8 @@ Authorization: Bearer <BEARER_TOKEN>
 
 `GET /events/workflow/{workflowId}` ist öffentlich und benötigt kein Bearer-Token.
 `GET /docs/api` ist öffentlich und stellt eine durchsuchbare, interaktive API-Dokumentation ohne Bereich zum Ausführen von Endpunkten bereit.
-`GET /workflowDefinitionEditor` ist öffentlich und zeigt zunächst die gespeicherten Workflow-Definitionen an; durch Auswahl wird eine Definition im Mermaid-Editor mit Live-Vorschau geöffnet. Zum Speichern ist ein Bearer-Token erforderlich; die Schaltfläche ist erst nach erfolgreicher Syntaxprüfung aktiv. Die API prüft dieselbe vom Worker-SDK unterstützte Flowchart-Syntax vor dem Speichern erneut.
+`GET /workflowDefinitionEditor` ist öffentlich und zeigt zunächst die gespeicherten Workflow-Definitionen an; durch Auswahl wird eine Definition im Mermaid-Editor mit Live-Vorschau geöffnet. Beim Speichern erscheint ein Dialog mit den Feldern `Name` und `Version`. Zum Speichern ist ein Bearer-Token erforderlich; die Schaltfläche ist erst nach erfolgreicher Syntaxprüfung aktiv. Die API prüft dieselbe vom Worker-SDK unterstützte Flowchart-Syntax vor dem Speichern erneut.
+Definitionen mit zugehörigen Workflow-Instanzen sind schreibgeschützt und können weder überschrieben noch gelöscht werden. Eine Kopie kann unter einem anderen, ungenutzten Namen und einer anderen Version gespeichert werden; die API erzwingt die Instanzprüfung und antwortet bei Konflikten mit 409.
 Auch `GET /workflowDefinition/html/{typeName}/{typeVersion}` ist öffentlich und gibt eine HTML-Seite zurück, die die gespeicherte Mermaid-Definition darstellt.
 `GET /workflow/html/{id}` stellt die gespeicherte Mermaid-Definition der Workflow-Instanz dar. Unter dem Mermaid-Titel erscheinen die Workflow-ID und der Gesamtstatus. Abgeschlossene Tasks und der `END`-Knoten eines abgeschlossenen Workflows erhalten ein Häkchen-Symbol; fehlerhafte Tasks und der `END`-Knoten eines fehlerhaften Workflows erhalten ein Warnsymbol. Ein Klick auf einen Task mit einem Status ungleich `idle` schaltet rechts neben dem Knoten die Details ein oder aus: Task-Status, gegebenenfalls Fehlermeldung und anschließend die übrige Payload. Ein Klick auf `END` schaltet den Workflow-Status und `workflow_payload` ein oder aus. Die Seite abonniert den Workflow-SSE-Endpunkt und zeichnet nur bei Änderungen an Task-Status, Payload oder Gesamtstatus neu, wobei Scrollposition und geöffnete Detailanzeige erhalten bleiben. Fehlt der Workflow oder die passende Definition für Typ und Version, wird 404 zurückgegeben.
 
@@ -50,6 +51,8 @@ Das Vorlagenverzeichnis ist anfangs leer. Vorlagen werden durch `typeName` und d
 - `POST /workflowDefinition/{typeName}/{typeVersion}` zum Erstellen oder Ersetzen einer Workflow-Definition
 - `PATCH /workflowDefinition/{typeName}/{typeVersion}` zum Aktualisieren einer Workflow-Definition
 - `DELETE /workflowDefinition/{typeName}/{typeVersion}`
+
+Das Aktualisieren oder Löschen einer Workflow-Definition wird mit 409 abgelehnt, solange Workflow-Instanzen auf ihren Typ und ihre Version verweisen.
 
 Das Feld `definition` einer Vorlage enthält Mermaid-Flowchart-Text. Das Beispiel „simple-order“ ist in [`examples/simpleOrder/simpleOrder.mmd`](examples/simpleOrder/simpleOrder.mmd) definiert:
 
