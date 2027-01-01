@@ -15,7 +15,7 @@ test("renders an editor with a live Mermaid preview and syntax feedback", () => 
   assert.match(html, /<input id="api-token" type="password"/);
   assert.match(html, /id="toast" class="toast" role="status"/);
   assert.match(html, /\.toast \{ position: fixed; z-index: 20; top: 1rem; right: 1rem;/);
-  assert.match(html, /background: hsl\(140, 36%, 26%\)/);
+  assert.match(html, /background: oklch\(0\.53 0\.08 153\.08\)/);
   assert.match(html, /\.toast\[data-kind="error"\] \{ background: hsl\(4, 36%, 41%\); \}/);
   assert.match(html, /<button id="save-definition" type="button" disabled>/);
   assert.match(html, /<dialog id="save-modal"/);
