@@ -282,8 +282,9 @@ test("worker creates, runs, and finishes an eligible task", async t => {
   await worker.initializeFromApi("sample", 1);
   worker.assignMethod("first", workflowState => {
     assert.equal(workflowState.state, "running");
-    assert.equal(workflowState.workflowState.first.state, "running");
-    assert.deepEqual(workflowState.workflowState.first.payload, {});
+    assert.equal(workflowState.taskStates.first.state, "running");
+    assert.deepEqual(workflowState.taskStates.first.payload, {});
+    assert.equal("workflowState" in workflowState, false);
     return JSON.stringify({
       state: "finished",
       payload: { result: "ok" },
@@ -518,8 +519,8 @@ test("worker re-runs graph-ready tasks marked for retry without creating duplica
   });
   await worker.initializeFromApi("sample", 1);
   worker.assignMethod("first", workflowState => {
-    assert.equal(workflowState.workflowState.first.state, "running");
-    assert.deepEqual(workflowState.workflowState.first.payload, { attempt: 1 });
+    assert.equal(workflowState.taskStates.first.state, "running");
+    assert.deepEqual(workflowState.taskStates.first.payload, { attempt: 1 });
     return JSON.stringify({ state: "finished", payload: { attempt: 2 } });
   });
   await worker.run(1);

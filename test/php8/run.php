@@ -73,6 +73,8 @@ expectException(
 $executedTasks = [];
 $worker->assignMethod('choose', static function (array $workflowState) use (&$executedTasks): string {
     check($workflowState['state'] === 'running', 'Decision callback receives the running workflow');
+    check(!array_key_exists('workflowState', $workflowState), 'Callback input renames workflowState');
+    check(array_key_exists('taskStates', $workflowState), 'Callback input exposes task states');
     $executedTasks[] = 'choose';
     return json_encode([
         'state' => 'finished',
@@ -82,7 +84,7 @@ $worker->assignMethod('choose', static function (array $workflowState) use (&$ex
     ], JSON_THROW_ON_ERROR);
 });
 $worker->assignMethod('yesTask', static function (array $workflowState) use (&$executedTasks): string {
-    check($workflowState['workflowState']['choose']['conditionResult'] === 'yes', 'Selected branch receives decision result');
+    check($workflowState['taskStates']['choose']['conditionResult'] === 'yes', 'Selected branch receives decision result');
     $executedTasks[] = 'yesTask';
     return json_encode(['state' => 'finished', 'payload' => ['processed' => true]], JSON_THROW_ON_ERROR);
 });
@@ -91,7 +93,7 @@ $worker->assignMethod('noTask', static function () use (&$executedTasks): string
     return json_encode(['state' => 'finished', 'payload' => []], JSON_THROW_ON_ERROR);
 });
 $worker->assignMethod('finish', static function (array $workflowState) use (&$executedTasks): string {
-    check($workflowState['workflowState']['noTask']['state'] === 'skipped', 'Unselected branch is marked skipped');
+    check($workflowState['taskStates']['noTask']['state'] === 'skipped', 'Unselected branch is marked skipped');
     $executedTasks[] = 'finish';
     return json_encode(['state' => 'finished', 'payload' => ['complete' => true]], JSON_THROW_ON_ERROR);
 });

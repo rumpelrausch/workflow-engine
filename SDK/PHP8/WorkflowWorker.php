@@ -60,6 +60,22 @@ final class WorkflowWorker
         return $this;
     }
 
+    /**
+     * @param callable(array{
+     *     id: int,
+     *     typeName: string,
+     *     typeVersion: int,
+     *     createDate: int,
+     *     updateDate: int,
+     *     state: 'idle'|'running'|'finished'|'error',
+     *     filterValue1?: string|null,
+     *     filterValue2?: string|null,
+     *     filterValue3?: string|null,
+     *     filterValue4?: string|null,
+     *     payload: array<string, mixed>,
+     *     taskStates: array<string, array<string, mixed>>
+     * }): string $method
+     */
     public function assignMethod(
         string $taskId,
         callable $method,
@@ -572,6 +588,8 @@ final class WorkflowWorker
                 512,
                 JSON_THROW_ON_ERROR
             );
+            $workflowState['taskStates'] = $workflowState['workflowState'] ?? [];
+            unset($workflowState['workflowState']);
             $returned = ($this->methods[$task['id']]['method'])($workflowState);
             $timeoutMessage = $this->taskTimeoutMessage($task['id'], $runningTaskState);
             if ($timeoutMessage !== null) {

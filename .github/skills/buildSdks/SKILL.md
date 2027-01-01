@@ -70,6 +70,8 @@ Main tasks:
 * @throws
 */
 ```
+The callback's top-level `taskStates` map contains the task entries from the API's `workflowState` field.
+
 Returned JSON:
 ```jsonc
 {

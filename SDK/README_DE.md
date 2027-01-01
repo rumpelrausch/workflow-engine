@@ -50,7 +50,26 @@ Node.js: (workflowState: object) => string | Promise<string>
 PHP 8:   callable(array $workflowState): string
 ```
 
-Lies Workflow-Werte (`id`, `typeName`, `typeVersion`, `state`, `payload` und Filterwerte) sowie Ergebnisse vorheriger Tasks in der Eigenschaft `workflowState` aus. Jeder Task-Eintrag enthält `state`, `updateDate` und `payload`; bei Entscheidungstasks kann außerdem `conditionResult` vorhanden sein.
+Der oberste Workflowzustand hat folgende Form (PHP 8 erhält ihn als assoziatives Array):
+
+```ts
+type WorkflowState = {
+  id: number;
+  typeName: string;
+  typeVersion: number;
+  createDate: number;
+  updateDate: number;
+  state: "idle" | "running" | "finished" | "error";
+  filterValue1?: string | null;
+  filterValue2?: string | null;
+  filterValue3?: string | null;
+  filterValue4?: string | null;
+  payload: Record<string, unknown>;
+  taskStates: Record<string, Record<string, unknown>>;
+};
+```
+
+Die Eigenschaft `taskStates` ordnet Task-IDs ihren Snapshots zu. Jeder Task-Eintrag enthält `state`, `updateDate` und `payload`; bei Entscheidungstasks kann außerdem `conditionResult` vorhanden sein.
 
 `maxRunningSeconds` ist in Node.js standardmäßig 600 Sekunden und in PHP 8 60 Sekunden; der Wert kann pro Task überschrieben werden. Das SDK vergleicht während der Abfrage und nach Rückkehr des Callbacks die aktuelle Zeit mit dem gespeicherten `updateDate` des Tasks. Bei Überschreitung wird der Status `error` mit `{"errorMessage":"Task exceeded max. run time (<limit> seconds)."}` gespeichert. Es wird kein Timer verwendet; ein laufender Callback wird daher nicht unterbrochen.
 

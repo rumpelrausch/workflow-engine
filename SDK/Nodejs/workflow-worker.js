@@ -63,6 +63,24 @@ class WorkflowWorker {
     if (!Number.isInteger(typeVersion)) throw new TypeError("typeVersion must be an integer");
   }
 
+  /**
+   * @param {string} taskId
+   * @param {(workflowState: {
+   *   id: number,
+   *   typeName: string,
+   *   typeVersion: number,
+   *   createDate: number,
+   *   updateDate: number,
+   *   state: "idle" | "running" | "finished" | "error",
+   *   filterValue1?: string | null,
+   *   filterValue2?: string | null,
+   *   filterValue3?: string | null,
+   *   filterValue4?: string | null,
+   *   payload: Record<string, unknown>,
+   *   taskStates: Record<string, Record<string, unknown>>
+   * }) => string | Promise<string>} method
+   * @param {number} maxRunningSeconds
+   */
   assignMethod(taskId, method, maxRunningSeconds = WorkflowWorker.#DEFAULT_MAX_RUNNING_TASK_SECONDS) {
     if (!this.flowchart) {
       throw new Error("Initialize a workflow before assigning methods; await initializeFromApi() when loading from the API");
@@ -244,7 +262,9 @@ class WorkflowWorker {
         throw new Error(`Running task "${task.id}" has no valid updateDate`);
       }
       this.taskMethodInvocations++;
-      const returned = await assignment.method(workflow);
+      const { workflowState: taskStates = {}, ...workflowStateForMethod } = workflow;
+      workflowStateForMethod.taskStates = taskStates;
+      const returned = await assignment.method(workflowStateForMethod);
       const timeoutMessage = this.#taskTimeoutMessage(task.id, runningTaskState);
       if (timeoutMessage) throw new Error(timeoutMessage);
       if (typeof returned !== "string") throw new TypeError("Task methods must return a JSON string");

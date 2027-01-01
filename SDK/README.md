@@ -50,7 +50,26 @@ Node.js: (workflowState: object) => string | Promise<string>
 PHP 8:   callable(array $workflowState): string
 ```
 
-Read workflow-level values (`id`, `typeName`, `typeVersion`, `state`, `payload`, and filter values) and prior task results in the `workflowState` property. Each task entry contains `state`, `updateDate`, and `payload`; decision tasks may also have `conditionResult`.
+The top-level workflow state has this shape (PHP 8 receives it as an associative array):
+
+```ts
+type WorkflowState = {
+  id: number;
+  typeName: string;
+  typeVersion: number;
+  createDate: number;
+  updateDate: number;
+  state: "idle" | "running" | "finished" | "error";
+  filterValue1?: string | null;
+  filterValue2?: string | null;
+  filterValue3?: string | null;
+  filterValue4?: string | null;
+  payload: Record<string, unknown>;
+  taskStates: Record<string, Record<string, unknown>>;
+};
+```
+
+The `taskStates` property maps task IDs to their snapshots. Each task entry contains `state`, `updateDate`, and `payload`; decision tasks may also have `conditionResult`.
 
 `maxRunningSeconds` defaults to 600 seconds in Node.js and 60 seconds in PHP 8, and can be overridden per task. The SDK compares the current time with the task's persisted `updateDate` while polling and after the callback returns; if the limit is exceeded, it stores an `error` state with `{"errorMessage":"Task exceeded max. run time (<limit> seconds)."}`. No timer is used, so an in-progress callback is not interrupted.
 

@@ -34,7 +34,7 @@ async function assignMethods(worker) {
   });
   worker.assignMethod("createOrder", async workflowState => {
     console.log("createOrder", workflowState);
-    const input = workflowState.workflowState.loadData.payload.order;
+    const input = workflowState.taskStates.loadData.payload.order;
     const orderId = `SO-${workflowState.id}`;
     console.log(`Created order ${orderId} for ${input.customer}`);
     await setTimeout(2000);
@@ -42,7 +42,7 @@ async function assignMethods(worker) {
   });
   worker.assignMethod("determineDocType", async workflowState => {
     console.log("determineDocType", workflowState);
-    const orderId = workflowState.workflowState.createOrder.payload.orderId;
+    const orderId = workflowState.taskStates.createOrder.payload.orderId;
     const docType = ['pdf','xml','txt'][Math.floor(Math.random() * 3)];
     console.log(`Selected ${docType} format for ${orderId}`);
     await setTimeout(2000);
@@ -50,7 +50,7 @@ async function assignMethods(worker) {
   });
   worker.assignMethod("createOrderPdf", async workflowState => {
     console.log("createOrderPdf", workflowState);
-    const orderId = workflowState.workflowState.createOrder.payload.orderId;
+    const orderId = workflowState.taskStates.createOrder.payload.orderId;
     const pdfPath = `orders/${orderId}.pdf`;
     // throw new Error('failed to create pdf');
     console.log(`Generated example PDF reference ${pdfPath}`);
@@ -59,7 +59,7 @@ async function assignMethods(worker) {
   });
   worker.assignMethod("createOrderXml", async workflowState => {
     console.log("createOrderXml", workflowState);
-    const orderId = workflowState.workflowState.createOrder.payload.orderId;
+    const orderId = workflowState.taskStates.createOrder.payload.orderId;
     const xmlPath = `orders/${orderId}.xml`;
     console.log(`Generated example XML reference ${xmlPath}`);
     await setTimeout(2000);
@@ -67,7 +67,7 @@ async function assignMethods(worker) {
   });
   worker.assignMethod("createOrderTxt", async workflowState => {
     console.log("createOrderTxt", workflowState);
-    const orderId = workflowState.workflowState.createOrder.payload.orderId;
+    const orderId = workflowState.taskStates.createOrder.payload.orderId;
     const txtPath = `orders/${orderId}.txt`;
     console.log(`Generated example TXT reference ${txtPath}`);
     await setTimeout(2000);
@@ -75,18 +75,18 @@ async function assignMethods(worker) {
   });
   worker.assignMethod("logFinished", async workflowState => {
     console.log("logFinished", workflowState);
-    const orderId = workflowState.workflowState.createOrder.payload.orderId;
-    const documentType = workflowState.workflowState.determineDocType.conditionResult;
+    const orderId = workflowState.taskStates.createOrder.payload.orderId;
+    const documentType = workflowState.taskStates.determineDocType.conditionResult;
     let documentPath;
     switch (documentType) {
       case "pdf":
-        documentPath = workflowState.workflowState.createOrderPdf.payload.pdfPath;
+        documentPath = workflowState.taskStates.createOrderPdf.payload.pdfPath;
         break;
       case "xml":
-        documentPath = workflowState.workflowState.createOrderXml.payload.xmlPath;
+        documentPath = workflowState.taskStates.createOrderXml.payload.xmlPath;
         break;
       case "txt":
-        documentPath = workflowState.workflowState.createOrderTxt.payload.txtPath;
+        documentPath = workflowState.taskStates.createOrderTxt.payload.txtPath;
         break;
       default:
         throw new Error(`Unsupported document type: ${documentType}`);

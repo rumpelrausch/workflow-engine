@@ -47,7 +47,7 @@ $worker->assignMethod('logStart', static function (array $workflowState): string
     return completed();
 });
 $worker->assignMethod('createOrder', static function (array $workflowState): string {
-    $input = $workflowState['workflowState']['loadData']['payload']['order'];
+    $input = $workflowState['taskStates']['loadData']['payload']['order'];
     $orderId = 'SO-' . $workflowState['id'];
     echo "Created order $orderId for {$input['customer']}\n";
     delayForTask();
@@ -57,40 +57,40 @@ $worker->assignMethod('createOrder', static function (array $workflowState): str
     );
 });
 $worker->assignMethod('determineDocType', static function (array $workflowState): string {
-    $orderId = $workflowState['workflowState']['createOrder']['payload']['orderId'];
+    $orderId = $workflowState['taskStates']['createOrder']['payload']['orderId'];
     $documentType = ['pdf', 'xml', 'txt'][random_int(0, 2)];
     echo "Selected $documentType format for $orderId\n";
     delayForTask();
     return completed(['documentType' => $documentType], ['conditionResult' => $documentType]);
 });
 $worker->assignMethod('createOrderPdf', static function (array $workflowState): string {
-    $orderId = $workflowState['workflowState']['createOrder']['payload']['orderId'];
+    $orderId = $workflowState['taskStates']['createOrder']['payload']['orderId'];
     $pdfPath = "orders/$orderId.pdf";
     echo "Generated example PDF reference $pdfPath\n";
     delayForTask();
     return completed(['orderId' => $orderId, 'pdfPath' => $pdfPath]);
 });
 $worker->assignMethod('createOrderXml', static function (array $workflowState): string {
-    $orderId = $workflowState['workflowState']['createOrder']['payload']['orderId'];
+    $orderId = $workflowState['taskStates']['createOrder']['payload']['orderId'];
     $xmlPath = "orders/$orderId.xml";
     echo "Generated example XML reference $xmlPath\n";
     delayForTask();
     return completed(['orderId' => $orderId, 'xmlPath' => $xmlPath]);
 });
 $worker->assignMethod('createOrderTxt', static function (array $workflowState): string {
-    $orderId = $workflowState['workflowState']['createOrder']['payload']['orderId'];
+    $orderId = $workflowState['taskStates']['createOrder']['payload']['orderId'];
     $txtPath = "orders/$orderId.txt";
     echo "Generated example TXT reference $txtPath\n";
     delayForTask();
     return completed(['orderId' => $orderId, 'txtPath' => $txtPath]);
 });
 $worker->assignMethod('logFinished', static function (array $workflowState): string {
-    $orderId = $workflowState['workflowState']['createOrder']['payload']['orderId'];
-    $documentType = $workflowState['workflowState']['determineDocType']['conditionResult'];
+    $orderId = $workflowState['taskStates']['createOrder']['payload']['orderId'];
+    $documentType = $workflowState['taskStates']['determineDocType']['conditionResult'];
     $documentPath = match ($documentType) {
-        'pdf' => $workflowState['workflowState']['createOrderPdf']['payload']['pdfPath'],
-        'xml' => $workflowState['workflowState']['createOrderXml']['payload']['xmlPath'],
-        'txt' => $workflowState['workflowState']['createOrderTxt']['payload']['txtPath'],
+        'pdf' => $workflowState['taskStates']['createOrderPdf']['payload']['pdfPath'],
+        'xml' => $workflowState['taskStates']['createOrderXml']['payload']['xmlPath'],
+        'txt' => $workflowState['taskStates']['createOrderTxt']['payload']['txtPath'],
         default => throw new UnexpectedValueException("Unsupported document type: $documentType")
     };
     echo 'Finished ' . $orderId . '; ' . strtoupper($documentType) . " reference: $documentPath\n";
