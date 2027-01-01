@@ -37,6 +37,8 @@ test("the stylesheet and client script implement the live workflow editor", () =
   assert.match(css, /\.toast\[data-kind="error"\] \{ background: hsl\(4, 36%, 41%\); \}/);
   assert.match(client, /fetch\("\/workflowDefinitionEditor\/definitions"\)/);
   assert.match(client, /fetch\("\/workflowDefinitionEditor\/validate"/);
+  assert.match(client, /from "\/vendor\/mermaid\/mermaid\.esm\.min\.mjs"/);
+  assert.doesNotMatch(client, /https?:\/\//);
   assert.match(client, /mermaid\.run\(\{ nodes: \[diagram\] \}\)/);
   assert.match(client, /validatedDefinition = definition/);
   assert.match(client, /saveButton\.disabled = false/);
@@ -54,6 +56,12 @@ test("the stylesheet and client script implement the live workflow editor", () =
   assert.match(client, /This definition has workflow instances and is read-only/);
   assert.match(client, /Choose a different Name and Version to save a copy/);
   assert.match(client, /definition\.typeName \+ " - V" \+ definition\.typeVersion/);
+});
+
+test("Mermaid browser runtime is installed locally for service hosting", () => {
+  assert.ok(fs.existsSync("node_modules/mermaid/dist/mermaid.esm.min.mjs"));
+  assert.ok(fs.existsSync("node_modules/mermaid/dist/chunks/mermaid.esm.min"));
+  assert.match(fs.readFileSync("src/api.js", "utf8"), /app\.use\("\/vendor\/mermaid", express\.static/);
 });
 
 test("the editor opens on a workflow list without selecting a default definition", () => {

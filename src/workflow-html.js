@@ -68,7 +68,7 @@ function renderWorkflowHtml(
     .workflow-task-details pre { margin: 0.25rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.4 monospace; }
   </style>
   <script type="module">
-    import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+    import mermaid from "/vendor/mermaid/mermaid.esm.min.mjs";
     mermaid.initialize({ startOnLoad: false, securityLevel: "strict" });
     let definition = ${serializedDefinition};
     const baseDefinition = ${serializedBaseDefinition};

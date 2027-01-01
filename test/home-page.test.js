@@ -73,5 +73,6 @@ test("renders markdown as HTML while sanitizing embedded markup", () => {
   assert.match(html, /<dl><dt>Term<\/dt><dd>Definition <em>italic<\/em> and <strong>bold<\/strong><\/dd><\/dl>/);
   assert.match(html, /<pre class="mermaid">graph TD\n  A --&gt; B\n<\/pre>/);
   assert.match(html, /mermaid\.initialize\(\{ startOnLoad: false, securityLevel: "strict" \}\)/);
+  assert.match(html, /from "\/vendor\/mermaid\/mermaid\.esm\.min\.mjs"/);
   assert.doesNotMatch(html, /<script>alert|onerror=/i);
 });

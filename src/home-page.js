@@ -121,7 +121,7 @@ function renderMarkdownPage(document) {
 ${renderedMarkdown}
   </main>
   <script type="module">
-    import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+    import mermaid from "/vendor/mermaid/mermaid.esm.min.mjs";
     mermaid.initialize({ startOnLoad: false, securityLevel: "strict" });
     await mermaid.run({ nodes: document.querySelectorAll(".mermaid") });
   </script>

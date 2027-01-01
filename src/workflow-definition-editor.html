@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='2' y='2' width='28' height='28' rx='6' fill='%23e8f0fe'/%3E%3Cg fill='none' stroke='%231a73e8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='6' y='4' width='9' height='6' rx='1.5'/%3E%3Crect x='17' y='13' width='9' height='6' rx='1.5'/%3E%3Crect x='6' y='22' width='9' height='6' rx='1.5'/%3E%3Cpath d='M15 7h3a2 2 0 0 1 2 2v4M17 16h-3a2 2 0 0 0-2 2v4'/%3E%3C/g%3E%3C/svg%3E">
+  <title>Workflow definition editor</title>
+  <link rel="stylesheet" href="/workflowDefinitionEditor.css">
+  <script type="module" src="/workflowDefinitionEditor.js"></script>
+</head>
+<body>
+  <main>
+    <h1>Workflow definition editor</h1>
+    <p class="hint">Choose a saved workflow definition to edit and preview. The editor validates only flowchart features supported by the workflow engine. Saving requires a bearer token and valid syntax.</p>
+    <section id="workflow-list" aria-labelledby="list-heading">
+      <h2 id="list-heading">Open a workflow definition</h2>
+      <ul id="definition-list"></ul>
+      <p id="empty-list" hidden>No workflow definitions are available.</p>
+    </section>
+    <section id="editor-view" hidden>
+      <button id="back-to-list" type="button">Back to workflow list</button>
+      <h2 id="selected-definition"></h2>
+      <p class="hint">Each node must lead to <code>END</code>; cycles and outgoing edges from <code>END</code> are not allowed. Connection labels are only allowed from decision nodes.</p>
+      <p id="usage-note" hidden></p>
+      <div class="save-controls">
+        <label for="api-token">Bearer token required to save
+          <input id="api-token" type="password" autocomplete="current-password">
+        </label>
+        <button id="save-definition" type="button" disabled>Save definition</button>
+        <button id="delete-definition" class="danger" type="button">Delete definition</button>
+      </div>
+      <div class="panes">
+        <section class="pane" aria-labelledby="source-heading">
+          <label id="source-heading" for="definition">Mermaid definition</label>
+          <textarea id="definition" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+        </section>
+        <section class="pane" aria-labelledby="preview-heading">
+          <div class="preview-heading">
+            <h2 id="preview-heading">Live preview</h2>
+            <p id="status" role="status" aria-live="polite"></p>
+          </div>
+          <pre id="diagram" class="mermaid"></pre>
+        </section>
+      </div>
+    </section>
+  </main>
+  <dialog id="save-modal" aria-labelledby="save-modal-title">
+    <form id="save-form">
+      <h2 id="save-modal-title">Save workflow definition</h2>
+      <label for="save-type-name">Name
+        <input id="save-type-name" name="typeName" type="text" required>
+      </label>
+      <label for="save-type-version">Version
+        <input id="save-type-version" name="typeVersion" type="number" step="1" required>
+      </label>
+      <p id="save-warning" class="modal-warning" hidden></p>
+      <div class="modal-actions">
+        <button id="cancel-save" type="button">Cancel</button>
+        <button id="confirm-save" type="submit">Save</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="delete-modal" aria-labelledby="delete-modal-title">
+    <form id="delete-form">
+      <h2 id="delete-modal-title">Delete workflow definition</h2>
+      <p id="delete-confirmation"></p>
+      <div class="modal-actions">
+        <button id="cancel-delete" type="button">Cancel</button>
+        <button id="confirm-delete" class="danger" type="submit">Delete</button>
+      </div>
+    </form>
+  </dialog>
+  <div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true" hidden></div>
+</body>
+</html>

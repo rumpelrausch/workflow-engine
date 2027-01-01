@@ -41,6 +41,10 @@ app.use((req, res, next) => {
   ].includes(req.path)) {
     return next();
   }
+  if ((req.method === "GET" || req.method === "HEAD") &&
+      req.path.startsWith("/vendor/mermaid/")) {
+    return next();
+  }
   if (req.method === "POST" && req.path === "/workflowDefinitionEditor/validate") {
     return next();
   }
@@ -58,6 +62,11 @@ app.use((req, res, next) => {
   }
   next();
 });
+
+app.use("/vendor/mermaid", express.static(
+  path.join(__dirname, "../node_modules/mermaid/dist"),
+  { fallthrough: false, maxAge: "1d" }
+));
 
 app.get("/", (req, res) => {
   res.type("html").send(renderHomePage(path.join(__dirname, "../docs")));
