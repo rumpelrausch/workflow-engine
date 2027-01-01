@@ -146,6 +146,12 @@ function parseMermaidFlowchart(text) {
 
   if (!headerSeen) throw new Error("Mermaid definition is missing a flowchart header");
   if (!nodesById.has("END")) throw new Error('Workflow definition must contain a node named "END"');
+  const labeledNonDecision = edges.find(edge =>
+    edge.label !== null && !nodesById.get(edge.from).isDecision
+  );
+  if (labeledNonDecision) {
+    throw new Error(`Labeled edges are only allowed from decision nodes ("${labeledNonDecision.from}")`);
+  }
 
   const ids = [...nodesById.keys()];
   const predecessors = new Map(ids.map(id => [id, []]));

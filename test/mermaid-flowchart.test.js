@@ -85,6 +85,13 @@ test("identifies diamond decisions and preserves outgoing edge labels", () => {
   assert.equal(flowchart.tasks.find(task => task.id === "start").isDecision, false);
 });
 
+test("rejects connection labels from non-decision nodes", () => {
+  assert.throws(
+    () => parseMermaidFlowchart("flowchart TD\n  start -->|next| END"),
+    /Labeled edges are only allowed from decision nodes/
+  );
+});
+
 test("simpleOrder example loads its definition from the API and assigns every task", async t => {
   mockFetch(t, async (url, options) => {
     assert.equal(new URL(url).pathname, "/workflowDefinition/simpleOrder/2");

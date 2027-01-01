@@ -73,7 +73,7 @@ function renderWorkflowDefinitionEditorHtml(definitions = []) {
     <section id="editor-view" hidden>
       <button id="back-to-list" type="button">Back to workflow list</button>
       <h2 id="selected-definition"></h2>
-      <p class="hint">Each node must lead to <code>END</code>; cycles and outgoing edges from <code>END</code> are not allowed.</p>
+      <p class="hint">Each node must lead to <code>END</code>; cycles and outgoing edges from <code>END</code> are not allowed. Connection labels are only allowed from decision nodes.</p>
       <div class="save-controls">
         <label for="api-token">Bearer token required to save
           <input id="api-token" type="password" autocomplete="current-password">

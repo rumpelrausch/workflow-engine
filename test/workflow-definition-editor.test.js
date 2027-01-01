@@ -53,6 +53,10 @@ test("editor validation accepts the supported flowchart subset and rejects unsup
     "flowchart TD\n  start --> END\n  subgraph group\n  end"
   );
   assert.equal(unsupportedFeature.valid, false);
+
+  const invalidConnectionLabel = validateWorkflowDefinition("flowchart TD\n  start -->|next| END");
+  assert.equal(invalidConnectionLabel.valid, false);
+  assert.match(invalidConnectionLabel.error, /decision nodes/);
 });
 
 test("editor validation rejects missing or non-string definitions", () => {
