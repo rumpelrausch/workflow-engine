@@ -31,13 +31,17 @@ test("serves the editor as a standalone HTML document linked to external CSS and
 });
 
 test("the stylesheet and client script implement the live workflow editor", () => {
+  assert.match(client, /const validationStatus = document\.getElementById\("status"\)/);
+  assert.doesNotMatch(client, /const status =/);
   assert.match(css, /\.panes \{ display: grid/);
   assert.match(css, /\.toast \{ position: fixed; z-index: 20; top: 1rem; right: 1rem;/);
   assert.match(css, /background: oklch\(0\.53 0\.08 153\.08\)/);
   assert.match(css, /\.toast\[data-kind="error"\] \{ background: hsl\(4, 36%, 41%\); \}/);
   assert.match(client, /fetch\("\/workflowDefinitionEditor\/definitions"\)/);
   assert.match(client, /fetch\("\/workflowDefinitionEditor\/validate"/);
-  assert.match(client, /from "\/vendor\/mermaid\/mermaid\.esm\.min\.mjs"/);
+  assert.match(client, /new URL\("\/vendor\/mermaid\/mermaid\.esm\.min\.mjs", window\.location\.origin\)/);
+  assert.match(client, /import\(mermaidUrl\.href\)\.then/);
+  assert.match(client, /mermaid\.initialize\(\{ startOnLoad: false, securityLevel: "strict" \}\)/);
   assert.doesNotMatch(client, /https?:\/\//);
   assert.match(client, /mermaid\.run\(\{ nodes: \[diagram\] \}\)/);
   assert.match(client, /validatedDefinition = definition/);
