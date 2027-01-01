@@ -53,6 +53,7 @@ function renderWorkflowHtml(
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:image/png;base64,iVBORw0KGgo=">
   <title></title>
   <style>
     #workflow-meta { display: flex; align-items: center; gap: 1rem; }
