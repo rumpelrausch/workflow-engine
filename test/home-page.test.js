@@ -3,40 +3,45 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { renderHomePage, listMarkdownDocuments, renderMarkdownPage } = require("../src/home-page");
+const { listMarkdownDocuments, renderMarkdownPage } = require("../src/home-page");
+const homePage = fs.readFileSync("public/index.html", "utf8");
+const apiSource = fs.readFileSync("src/api.js", "utf8");
 
-test("renders an API link followed by markdown links titled from their first heading", () => {
+test("serves the public homepage with the API link before dynamically loaded markdown links", () => {
+  assert.match(homePage, /<title>Workflow engine<\/title>/);
+  assert.match(homePage, /<h1>Workflow engine<\/h1>/);
+  assert.match(homePage, /<li><a href="\/docs\/api">API-docs<\/a><\/li>/);
+  assert.match(homePage, /fetch\("\/docs"\)/);
+  assert.match(homePage, /link\.textContent = item\.title/);
+  assert.match(homePage, /link\.href = "\/docs\/" \+ encodeURIComponent\(item\.fileName\)/);
+  assert.match(apiSource, /app\.use\(express\.static\(path\.join\(__dirname, "\.\.\/public"\)\)\)/);
+  assert.match(apiSource, /app\.get\("\/docs"/);
+  assert.doesNotMatch(apiSource, /app\.get\("\/"/);
+});
+
+test("lists markdown documents titled from their first heading", () => {
   const docsDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "workflow-docs-"));
   try {
     fs.writeFileSync(path.join(docsDirectory, "Guide.md"), "# Guide title\n\nText");
     fs.writeFileSync(path.join(docsDirectory, "Other.md"), "## Other title\n\nText");
     fs.writeFileSync(path.join(docsDirectory, "ignored.txt"), "not markdown");
 
-    const html = renderHomePage(docsDirectory);
-
-    assert.match(html, /<title>Workflow engine<\/title>/);
-    assert.match(html, /<h1>Workflow engine<\/h1>/);
-    assert.match(html, /font-family: sans-serif/);
-    assert.match(html, /class="container"/);
-    assert.match(html, /max-width: 50rem; margin: 0 auto/);
-    assert.ok(html.indexOf('href="/docs/Guide.md">Guide title</a>') < html.indexOf('href="/docs/api">API-docs</a>'));
-    assert.match(html, /href="\/docs\/Other\.md">Other title<\/a>/);
-    assert.doesNotMatch(html, /ignored\.txt/);
-    assert.deepEqual(listMarkdownDocuments(docsDirectory).map(document => document.fileName), ["Guide.md", "Other.md"]);
+    assert.deepEqual(listMarkdownDocuments(docsDirectory).map(({ fileName, title }) => [fileName, title]), [
+      ["Guide.md", "Guide title"],
+      ["Other.md", "Other title"]
+    ]);
   } finally {
     fs.rmSync(docsDirectory, { recursive: true, force: true });
   }
 });
 
-test("escapes markdown heading text before adding it to the homepage", () => {
+test("preserves markdown heading text for safe text-node rendering in the homepage", () => {
   const docsDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "workflow-docs-"));
   try {
     fs.writeFileSync(path.join(docsDirectory, "Unsafe.md"), "# <script>alert(1)</script>\n");
 
-    const html = renderHomePage(docsDirectory);
-
-    assert.doesNotMatch(html, /<script>alert/);
-    assert.match(html, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
+    assert.equal(listMarkdownDocuments(docsDirectory)[0].title, "<script>alert(1)</script>");
+    assert.match(homePage, /link\.textContent = item\.title/);
   } finally {
     fs.rmSync(docsDirectory, { recursive: true, force: true });
   }

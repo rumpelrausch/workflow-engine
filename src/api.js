@@ -9,7 +9,7 @@ const {
   validateWorkflowDefinition
 } = require("./workflow-definition-editor");
 const { renderApiDocsHtml } = require("./api-docs");
-const { listMarkdownDocuments, renderHomePage, renderMarkdownPage } = require("./home-page");
+const { listMarkdownDocuments, renderMarkdownPage } = require("./home-page");
 
 const app = express();
 app.disable("x-powered-by");
@@ -25,7 +25,8 @@ function pathParameter(name, schema) {
 }
 
 app.use((req, res, next) => {
-  if (req.method === "GET" && (req.path === "/" || /^\/docs\/[^/]+\.md$/.test(req.path))) {
+  if (req.method === "GET" &&
+      (req.path === "/" || req.path === "/docs" || /^\/docs\/[^/]+\.md$/.test(req.path))) {
     return next();
   }
   if (req.method === "GET" && req.path === "/docs/api") {
@@ -76,9 +77,12 @@ app.use("/workflowEditor", express.static(
     }
   }
 ));
+app.use(express.static(path.join(__dirname, "../public")));
 
-app.get("/", (req, res) => {
-  res.type("html").send(renderHomePage(path.join(__dirname, "../docs")));
+app.get("/docs", (req, res) => {
+  const documents = listMarkdownDocuments(path.join(__dirname, "../docs"))
+    .map(({ fileName, title }) => ({ fileName, title }));
+  res.json(documents);
 });
 
 app.get(/^\/docs\/([^/]+\.md)$/, (req, res) => {

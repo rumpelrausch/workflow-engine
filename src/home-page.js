@@ -68,30 +68,6 @@ function listMarkdownDocuments(docsDirectory) {
     });
 }
 
-function renderHomePage(docsDirectory) {
-  const documentLinks = listMarkdownDocuments(docsDirectory)
-    .map(({ fileName, title }) => `<li><a href="/docs/${encodeURIComponent(fileName)}">${escapeHtml(title)}</a></li>`)
-    .join("\n");
-  return `<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Workflow engine</title>
-  ${pageStyles}
-</head>
-<body>
-  <main class="container">
-    <h1>Workflow engine</h1>
-    <ul>
-${documentLinks}
-      <li><a href="/docs/api">API-docs</a></li>
-    </ul>
-  </main>
-</body>
-</html>`;
-}
-
 function renderMarkdownPage(document) {
   const allowedTags = [...sanitizeHtml.defaults.allowedTags, "dl", "dt", "dd", "span"];
   const renderedMarkdown = sanitizeHtml(markdown.render(document.content), {
@@ -129,4 +105,4 @@ ${renderedMarkdown}
 </html>`;
 }
 
-module.exports = { listMarkdownDocuments, renderHomePage, renderMarkdownPage };
+module.exports = { listMarkdownDocuments, renderMarkdownPage };

@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Workflow engine</title>
+  <style>
+    body { font-family: sans-serif; }
+    main { max-width: 50rem; margin: 0 auto; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Workflow engine</h1>
+    <ul id="links">
+      <li><a href="/docs/api">API-docs</a></li>
+    </ul>
+    <p id="error" role="status" hidden></p>
+  </main>
+  <script>
+    fetch("/docs")
+      .then(response => {
+        if (!response.ok) throw new Error("HTTP " + response.status);
+        return response.json();
+      })
+      .then(documents => {
+        if (!Array.isArray(documents)) throw new Error("Invalid documentation list.");
+        const links = document.getElementById("links");
+        if (links === null) return;
+        documents.forEach(item => {
+          if (item === null || typeof item.fileName !== "string" ||
+              typeof item.title !== "string") return;
+          const entry = document.createElement("li");
+          const link = document.createElement("a");
+          link.href = "/docs/" + encodeURIComponent(item.fileName);
+          link.textContent = item.title;
+          entry.append(link);
+          links.append(entry);
+        });
+      })
+      .catch(error => {
+        const status = document.getElementById("error");
+        if (status === null) return;
+        status.textContent = "Could not load documentation links: " + String(error);
+        status.hidden = false;
+      });
+  </script>
+</body>
+</html>
